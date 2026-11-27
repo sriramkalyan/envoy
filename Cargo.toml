@@ -6,6 +6,9 @@ rust-version = "1.85"
 resolver = "3"
 description = "Async agent workflows with parallel supersteps, checkpoint recovery and human interrupts"
 readme = "README.md"
+repository = "https://github.com/sriramkalyan/envoy"
+license = "MIT OR Apache-2.0"
+exclude = ["/docs/enhancement-plan.md"]
 
 [dependencies]
 async-stream = "0.3"
