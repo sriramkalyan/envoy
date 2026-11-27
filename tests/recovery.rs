@@ -1,9 +1,9 @@
-use futures::StreamExt;
 use envoy::checkpoint::{CheckpointStore, MemoryCheckpointer, SqliteCheckpointer};
 use envoy::stategraph::{
     NodeOutput, RunConfig, RunInput, RunStatus, StateError, StateGraph, StateRuntime, StreamItem,
     StreamMode, END, START,
 };
+use futures::StreamExt;
 use serde_json::json;
 use std::collections::BTreeMap;
 use std::future::pending;
@@ -60,7 +60,10 @@ async fn sqlite_reopens_between_partial_resumes_without_replaying_completed_sibl
     };
     let initial = {
         let runtime = reopen().await;
-        runtime.invoke("thread", json!({"case": "A"})).await.unwrap()
+        runtime
+            .invoke("thread", json!({"case": "A"}))
+            .await
+            .unwrap()
     };
     assert_eq!(initial.status, RunStatus::Interrupted);
     assert_eq!(initial.interrupts.len(), 2);
@@ -256,7 +259,10 @@ async fn dropping_stream_releases_run_and_recovers_only_the_unfinished_sibling()
         .expect("a completed task produces an update")
         .unwrap();
     assert!(matches!(event, StreamItem::Event(e) if e.node.as_deref() == Some("fast")));
-    assert!(matches!(runtime.recover("thread").await, Err(StateError::Busy)));
+    assert!(matches!(
+        runtime.recover("thread").await,
+        Err(StateError::Busy)
+    ));
     drop(stream);
     let restored = timeout(Duration::from_secs(10), runtime.recover("thread"))
         .await

@@ -1,4 +1,6 @@
-use super::{NodeContext, NodeError, NodeOutput, StateError, StateGraph, StateRuntime, StateSnapshot};
+use super::{
+    NodeContext, NodeError, NodeOutput, StateError, StateGraph, StateRuntime, StateSnapshot,
+};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use std::future::Future;
@@ -9,7 +11,9 @@ impl StateGraph {
     /// struct as a partial update. Field-level reducers still run at the
     /// barrier. Use serde's skip attributes to distinguish absence from null.
     pub fn add_typed_node<I, U, F, Fut>(
-        &mut self, name: impl Into<String>, handler: F,
+        &mut self,
+        name: impl Into<String>,
+        handler: F,
     ) -> Result<&mut Self, StateError>
     where
         I: DeserializeOwned + Send + 'static,
@@ -34,9 +38,12 @@ impl StateGraph {
 
 impl StateRuntime {
     pub async fn invoke_typed<T: Serialize + Sync>(
-        &self, thread: &str, input: &T,
+        &self,
+        thread: &str,
+        input: &T,
     ) -> Result<StateSnapshot, StateError> {
-        let input = serde_json::to_value(input).map_err(|error| StateError::Graph(error.to_string()))?;
+        let input =
+            serde_json::to_value(input).map_err(|error| StateError::Graph(error.to_string()))?;
         self.invoke(thread, input).await
     }
 }

@@ -116,7 +116,13 @@ impl CheckpointStore for PostgresCheckpointer {
                 "SELECT version, payload FROM rust_langgraph_checkpoints_v1
                  WHERE workflow = $1 AND thread_id = $2 AND namespace = $3 AND version <= $4
                  ORDER BY version DESC LIMIT $5",
-                &[&key.workflow, &key.thread_id, &key.namespace, &ceiling, &limit],
+                &[
+                    &key.workflow,
+                    &key.thread_id,
+                    &key.namespace,
+                    &ceiling,
+                    &limit,
+                ],
             )
             .await?
             .into_iter()
@@ -156,7 +162,14 @@ impl CheckpointStore for PostgresCheckpointer {
                     RETURNING version
                  )
                  SELECT (SELECT version FROM inserted), head.previous FROM head",
-                &[&key.workflow, &key.thread_id, &key.namespace, &candidate, &bytes, &previous],
+                &[
+                    &key.workflow,
+                    &key.thread_id,
+                    &key.namespace,
+                    &candidate,
+                    &bytes,
+                    &previous,
+                ],
             )
             .await?;
         if let Some(version) = row.try_get::<_, Option<i64>>(0)? {

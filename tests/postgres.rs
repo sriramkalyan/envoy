@@ -56,7 +56,10 @@ async fn separate_clients_obey_the_log_contract_and_reopen_the_winning_revision(
                     assert_eq!(version, next);
                     assert!(winner.replace(value).is_none());
                 }
-                Err(StoreError::Conflict { expected: e, actual }) => {
+                Err(StoreError::Conflict {
+                    expected: e,
+                    actual,
+                }) => {
                     assert_eq!(e, expected);
                     assert_eq!(actual, Some(next));
                     losers += 1;
@@ -65,7 +68,10 @@ async fn separate_clients_obey_the_log_contract_and_reopen_the_winning_revision(
             }
         }
         assert_eq!(losers, 1);
-        assert_eq!(first.get(&key, next).await.unwrap().unwrap().bytes, [winner.unwrap()]);
+        assert_eq!(
+            first.get(&key, next).await.unwrap().unwrap().bytes,
+            [winner.unwrap()]
+        );
     }
     let committed = first.latest(&key).await.unwrap().unwrap();
     drop(first);
@@ -79,7 +85,10 @@ async fn separate_clients_obey_the_log_contract_and_reopen_the_winning_revision(
     assert_eq!(reopened.latest(&key).await.unwrap(), Some(committed));
     assert!(matches!(
         reopened.append(&key, Some(4), vec![99]).await,
-        Err(StoreError::Conflict { actual: Some(2), .. })
+        Err(StoreError::Conflict {
+            actual: Some(2),
+            ..
+        })
     ));
     assert!(reopened.get(&key, 5).await.unwrap().is_none());
     drop(reopened);

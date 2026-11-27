@@ -42,21 +42,37 @@ async fn namespaces_and_filters(store: &dyn MemoryStore) {
     assert_eq!(tail.items[2].id.namespace, child);
 
     let item = store.get(&ns, "aa").await.unwrap().unwrap();
-    store.put(&ns, "aa", json!({"theme": "light"})).await.unwrap();
+    store
+        .put(&ns, "aa", json!({"theme": "light"}))
+        .await
+        .unwrap();
     let updated = store.get(&ns, "aa").await.unwrap().unwrap();
     assert_eq!(updated.value, json!({"theme": "light"}));
     assert_eq!(updated.created_at_ms, item.created_at_ms);
     assert!(updated.updated_at_ms >= item.updated_at_ms);
-    assert_eq!(store.list_namespaces(&ns, None, 1).await.unwrap(), [ns.clone()]);
-    assert_eq!(store.list_namespaces(&ns, Some(&ns), 1).await.unwrap(), [child.clone()]);
+    assert_eq!(
+        store.list_namespaces(&ns, None, 1).await.unwrap(),
+        std::slice::from_ref(&ns)
+    );
+    assert_eq!(
+        store.list_namespaces(&ns, Some(&ns), 1).await.unwrap(),
+        [child.clone()]
+    );
     store.delete(&child, "a").await.unwrap();
-    assert!(store.list_namespaces(&ns, Some(&ns), 1).await.unwrap().is_empty());
+    assert!(store
+        .list_namespaces(&ns, Some(&ns), 1)
+        .await
+        .unwrap()
+        .is_empty());
     assert!(store.put(&[], "bad", doc.clone()).await.is_err());
     assert!(store.put(&["a.b".into()], "bad", doc).await.is_err());
     assert!(store.put(&ns, "scalar", json!(7)).await.is_err());
 
     let invalid = MemoryQuery {
-        filter: json!({"x": {"$unknown": "foo"}}).as_object().unwrap().clone(),
+        filter: json!({"x": {"$unknown": "foo"}})
+            .as_object()
+            .unwrap()
+            .clone(),
         ..Default::default()
     };
     assert!(store.search(&invalid).await.is_err());
@@ -107,6 +123,9 @@ async fn durable_memory_can_share_a_file_with_thread_checkpoints() {
     }
     let memory = SqliteMemoryStore::open(&file.0).await.unwrap();
     let checkpoints = SqliteCheckpointer::open(&file.0).await.unwrap();
-    assert_eq!(memory.get(&ns, "profile").await.unwrap().unwrap().value, json!({"a": 1}));
+    assert_eq!(
+        memory.get(&ns, "profile").await.unwrap().unwrap().value,
+        json!({"a": 1})
+    );
     assert_eq!(checkpoints.latest(&key).await.unwrap().unwrap().bytes, [3]);
 }

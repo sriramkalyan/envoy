@@ -19,8 +19,12 @@ pub type BinaryOperator = dyn Fn(&Value, &Value) -> Result<Value, StateError> + 
 /// represents an unavailable channel; JSON null is an available value.
 pub enum Channel {
     LastValue,
-    EphemeralValue { guard: bool },
-    Topic { accumulate: bool },
+    EphemeralValue {
+        guard: bool,
+    },
+    Topic {
+        accumulate: bool,
+    },
     BinaryOperatorAggregate {
         identity: Value,
         combine: Box<BinaryOperator>,
@@ -80,7 +84,9 @@ impl Pregel {
     ) -> Result<&mut Self, StateError> {
         let name = name.into();
         if name.trim().is_empty() || self.channels.contains_key(&name) {
-            return Err(StateError::Graph(format!("invalid or duplicate channel {name:?}")));
+            return Err(StateError::Graph(format!(
+                "invalid or duplicate channel {name:?}"
+            )));
         }
         self.channels.insert(name, channel);
         Ok(self)
@@ -110,7 +116,9 @@ impl Pregel {
         }
         let triggers: BTreeSet<String> = subscriptions.into_iter().map(Into::into).collect();
         if triggers.is_empty() {
-            return Err(StateError::Graph(format!("actor {name:?} has no subscriptions")));
+            return Err(StateError::Graph(format!(
+                "actor {name:?} has no subscriptions"
+            )));
         }
         self.actors.insert(
             name,
@@ -152,7 +160,11 @@ impl Pregel {
         }
         for (name, actor) in self.actors {
             for channel in actor.triggers {
-                schedule.subscribers.entry(channel).or_default().insert(name.clone());
+                schedule
+                    .subscribers
+                    .entry(channel)
+                    .or_default()
+                    .insert(name.clone());
             }
             let reads = actor.reads;
             let writes = Arc::new(actor.writes);
@@ -165,27 +177,41 @@ impl Pregel {
                     let output = pending.await?;
                     if !output.is_null() {
                         let patch = output.as_object().ok_or_else(|| {
-                            NodeError::from("an actor must return an object of channel writes or null")
+                            NodeError::from(
+                                "an actor must return an object of channel writes or null",
+                            )
                         })?;
                         if let Some(key) = patch.keys().find(|key| !writes.contains(*key)) {
-                            return Err(NodeError::from(format!("actor wrote to undeclared output {key:?}")));
+                            return Err(NodeError::from(format!(
+                                "actor wrote to undeclared output {key:?}"
+                            )));
                         }
                     }
                     Ok(NodeOutput::update(output))
                 }
             })?;
         }
-        if !self.inputs.iter().any(|chan| schedule.subscribers.contains_key(chan)) {
-            return Err(StateError::Graph("no actor subscribes to an input channel".into()));
+        if !self
+            .inputs
+            .iter()
+            .any(|chan| schedule.subscribers.contains_key(chan))
+        {
+            return Err(StateError::Graph(
+                "no actor subscribes to an input channel".into(),
+            ));
         }
         for (name, channel) in self.channels {
             match channel {
                 Channel::LastValue => {}
                 Channel::EphemeralValue { guard } => {
-                    schedule.lifecycle.insert(name, ChannelLifecycle::Ephemeral { guard });
+                    schedule
+                        .lifecycle
+                        .insert(name, ChannelLifecycle::Ephemeral { guard });
                 }
                 Channel::Topic { accumulate } => {
-                    schedule.lifecycle.insert(name, ChannelLifecycle::Topic { accumulate });
+                    schedule
+                        .lifecycle
+                        .insert(name, ChannelLifecycle::Topic { accumulate });
                 }
                 Channel::BinaryOperatorAggregate { identity, combine } => {
                     builder.add_reducer(name, identity, combine)?;
@@ -200,7 +226,10 @@ impl Pregel {
         })
     }
 
-    fn validate_channels<'a>(&self, channels: impl Iterator<Item = &'a String>) -> Result<(), StateError> {
+    fn validate_channels<'a>(
+        &self,
+        channels: impl Iterator<Item = &'a String>,
+    ) -> Result<(), StateError> {
         for name in channels {
             if !self.channels.contains_key(name) {
                 return Err(StateError::Graph(format!("unknown channel {name:?}")));
@@ -237,7 +266,8 @@ impl PregelRuntime {
     }
 
     pub async fn invoke(&self, thread: &str, input: Value) -> Result<StateSnapshot, StateError> {
-        self.run(thread, RunInput::Input(input), RunConfig::default()).await
+        self.run(thread, RunInput::Input(input), RunConfig::default())
+            .await
     }
 
     pub async fn run(
@@ -248,10 +278,13 @@ impl PregelRuntime {
     ) -> Result<StateSnapshot, StateError> {
         let input = match input {
             RunInput::Input(value) => {
-                let channels = value.as_object()
-                    .ok_or_else(|| StateError::Graph("Pregel input must be a channel object".into()))?;
+                let channels = value.as_object().ok_or_else(|| {
+                    StateError::Graph("Pregel input must be a channel object".into())
+                })?;
                 if !channels.keys().any(|channel| self.inputs.contains(channel)) {
-                    return Err(StateError::Graph("input contains no declared input channels".into()));
+                    return Err(StateError::Graph(
+                        "input contains no declared input channels".into(),
+                    ));
                 }
                 RunInput::Input(project(&value, &self.inputs))
             }

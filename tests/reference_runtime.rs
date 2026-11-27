@@ -18,7 +18,10 @@ fn upstream_stategraph_invokes_rust_node_and_streams_its_updates() -> PyResult<(
         let runtime = ReferenceRuntime::load(py)?;
         let fields = PyDict::new(py);
         fields.set_item("count", py.import("builtins")?.getattr("int")?)?;
-        let schema = py.import("typing")?.getattr("TypedDict")?.call1(("State", fields))?;
+        let schema = py
+            .import("typing")?
+            .getattr("TypedDict")?
+            .call1(("State", fields))?;
         let builder = runtime.builder(py, &schema, None)?;
         let node = pyo3::wrap_pyfunction!(rust_node, py)?;
         builder.call_method1("add_node", ("increment", node))?;
@@ -31,9 +34,17 @@ fn upstream_stategraph_invokes_rust_node_and_streams_its_updates() -> PyResult<(
         assert_eq!(result.get_item("count")?.extract::<i64>()?, 42);
         let kwargs = PyDict::new(py);
         kwargs.set_item("stream_mode", "updates")?;
-        let mut updates = graph.stream(py, input.as_any(), Some(&kwargs))?.try_iter()?;
+        let mut updates = graph
+            .stream(py, input.as_any(), Some(&kwargs))?
+            .try_iter()?;
         let update = updates.next().expect("one update")?;
-        assert_eq!(update.get_item("increment")?.get_item("count")?.extract::<i64>()?, 42);
+        assert_eq!(
+            update
+                .get_item("increment")?
+                .get_item("count")?
+                .extract::<i64>()?,
+            42
+        );
         assert!(updates.next().is_none());
         Ok(())
     })

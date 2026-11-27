@@ -73,7 +73,10 @@ fn upper_bound(prefix: &[String]) -> Vec<u8> {
 fn decode(bytes: &[u8]) -> rusqlite::Result<Vec<String>> {
     let fail = |error| rusqlite::Error::FromSqlConversionFailure(0, Type::Blob, Box::new(error));
     let labels = bytes.strip_suffix(&[0]).ok_or_else(|| {
-        fail(io::Error::new(io::ErrorKind::InvalidData, "invalid namespace encoding"))
+        fail(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "invalid namespace encoding",
+        ))
     })?;
     let mut namespace = Vec::new();
     for label in labels.split(|b| *b == 0) {
@@ -104,7 +107,11 @@ fn read_item(row: &Row<'_>) -> rusqlite::Result<MemoryItem> {
 
 #[async_trait]
 impl MemoryStore for SqliteMemoryStore {
-    async fn get(&self, namespace: &[String], key: &str) -> Result<Option<MemoryItem>, MemoryError> {
+    async fn get(
+        &self,
+        namespace: &[String],
+        key: &str,
+    ) -> Result<Option<MemoryItem>, MemoryError> {
         validate_address(namespace)?;
         let (namespace, key) = (encode(namespace), key.to_owned());
         self.db

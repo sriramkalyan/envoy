@@ -82,7 +82,12 @@ impl Scope {
 
     pub fn task_id(&self, generation: u64, step: usize, slot: usize) -> String {
         stable_id(json!([
-            self.key.workflow, self.key.thread_id, self.key.namespace, generation, step, slot
+            self.key.workflow,
+            self.key.thread_id,
+            self.key.namespace,
+            generation,
+            step,
+            slot
         ]))
     }
 }
@@ -147,15 +152,22 @@ impl NodeContext {
     }
 
     pub(crate) async fn started(&self) {
-        self.emit(StreamMode::Tasks, || json!({"event":"start","attempt":self.attempt})).await;
+        self.emit(
+            StreamMode::Tasks,
+            || json!({"event":"start","attempt":self.attempt}),
+        )
+        .await;
     }
 
     pub(crate) async fn cached(&self) {
-        self.emit(StreamMode::Tasks, || json!({"event":"cache_hit"})).await;
+        self.emit(StreamMode::Tasks, || json!({"event":"cache_hit"}))
+            .await;
     }
 
     async fn emit(&self, mode: StreamMode, data: impl FnOnce() -> Value) {
-        self.scope.emit(mode, self.step, Some((&self.node, &self.task_id)), data).await;
+        self.scope
+            .emit(mode, self.step, Some((&self.node, &self.task_id)), data)
+            .await;
     }
 
     /// Emit caller-defined progress or a model message chunk with backpressure.
@@ -164,7 +176,8 @@ impl NodeContext {
     }
 
     pub async fn write_message(&self, chunk: Value, metadata: Value) {
-        self.emit(StreamMode::Messages, || json!([chunk, metadata])).await;
+        self.emit(StreamMode::Messages, || json!([chunk, metadata]))
+            .await;
     }
 
     /// Suspend the task, or return its supplied answer on replay. Call interrupt
@@ -212,15 +225,25 @@ impl NodeContext {
             let record: SavedTask = serde_json::from_slice(&saved.bytes)
                 .map_err(|err| StateError::Checkpoint(err.to_string()))?;
             if record.format != 1 || record.name != name || record.input != input {
-                return Err(NodeError::Failure(format!("task replay mismatch at {name:?}")));
+                return Err(NodeError::Failure(format!(
+                    "task replay mismatch at {name:?}"
+                )));
             }
             return Ok(record.output);
         }
         let output = operation(id, input.clone()).await?;
-        let record = SavedTask { format: 1, name: name.into(), input, output };
-        let bytes = serde_json::to_vec(&record)
-            .map_err(|err| StateError::Checkpoint(err.to_string()))?;
-        store.append(&key, None, bytes).await.map_err(StateError::from)?;
+        let record = SavedTask {
+            format: 1,
+            name: name.into(),
+            input,
+            output,
+        };
+        let bytes =
+            serde_json::to_vec(&record).map_err(|err| StateError::Checkpoint(err.to_string()))?;
+        store
+            .append(&key, None, bytes)
+            .await
+            .map_err(StateError::from)?;
         Ok(record.output)
     }
 
@@ -264,7 +287,9 @@ impl NodeContext {
                         .latest(&key)
                         .await
                         .map_err(StateError::from)?
-                        .ok_or_else(|| StateError::Checkpoint("missing child call binding".into()))?,
+                        .ok_or_else(|| {
+                            StateError::Checkpoint("missing child call binding".into())
+                        })?,
                     Err(err) => return Err(StateError::from(err).into()),
                 }
             }
@@ -272,7 +297,9 @@ impl NodeContext {
         let saved: Saved = serde_json::from_slice(&saved.bytes)
             .map_err(|err| StateError::Checkpoint(err.to_string()))?;
         if saved.format != 1 || saved.workflow != child.workflow || saved.input != *input {
-            return Err(NodeError::from("subgraph replay mismatch in child workflow or input"));
+            return Err(NodeError::from(
+                "subgraph replay mismatch in child workflow or input",
+            ));
         }
         Ok(())
     }
@@ -291,7 +318,11 @@ impl NodeContext {
             return Err(NodeError::Failure("subgraph nesting limit reached".into()));
         }
         let call_id = self.next_call("subgraph");
-        let key = CheckpointKey::new(&runtime.workflow, self.thread_id(), format!("child/{call_id}"));
+        let key = CheckpointKey::new(
+            &runtime.workflow,
+            self.thread_id(),
+            format!("child/{call_id}"),
+        );
         self.bind_subgraph(&call_id, &key, &input).await?;
         let child = runtime.with_store(self.scope.checkpoints.clone());
         let mut config = self.scope.config.clone();
@@ -310,9 +341,11 @@ impl NodeContext {
                 None => RunInput::Input(input.clone()),
                 Some(s) if s.status == RunStatus::Complete => return Ok(s.state.clone()),
                 Some(s) if s.status == RunStatus::Interrupted => {
-                    let answers: BTreeMap<_, _> = s.interrupts.iter().filter_map(|i| {
-                        self.answers.get(&i.id).map(|a| (i.id.clone(), a.clone()))
-                    }).collect();
+                    let answers: BTreeMap<_, _> = s
+                        .interrupts
+                        .iter()
+                        .filter_map(|i| self.answers.get(&i.id).map(|a| (i.id.clone(), a.clone())))
+                        .collect();
                     if answers.is_empty() {
                         return Err(NodeError::SubgraphInterrupts(s.interrupts.clone()));
                     }

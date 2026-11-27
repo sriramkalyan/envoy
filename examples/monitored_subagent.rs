@@ -1,11 +1,11 @@
 //! Run with `cargo run --example monitored_subagent`.
 
-use futures::StreamExt;
 use envoy::checkpoint::MemoryCheckpointer;
 use envoy::stategraph::{
     NodeOutput, RunConfig, RunInput, RunStatus, StateGraph, StateRuntime, StreamItem, StreamMode,
     END, START,
 };
+use futures::StreamExt;
 use serde_json::json;
 use std::{error::Error, num::NonZeroUsize, sync::Arc};
 

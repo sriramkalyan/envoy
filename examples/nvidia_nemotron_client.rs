@@ -7,17 +7,14 @@
 //!   export NVIDIA_API_KEY="your-key"
 //!   cargo run --example nvidia_nemotron_client
 
-use envoy::agent::{AgentBuilder, AssistantReply, ToolCall, ToolSpec, ModelRequest};
+use envoy::agent::{AgentBuilder, AssistantReply, ModelRequest, ToolCall, ToolSpec};
 use envoy::checkpoint::MemoryCheckpointer;
 use envoy::stategraph::{NodeError, RunConfig, RunInput, StateRuntime, StreamMode};
-use envoy::memory::InMemoryStore;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::error::Error;
 use std::sync::Arc;
-use std::time::Duration;
-use tokio::sync::mpsc;
 use tokio_stream::StreamExt;
 use uuid::Uuid;
 
@@ -246,14 +243,20 @@ impl NvidiaClient {
 
     /// Non-streaming chat completion
     pub async fn chat(&self, request: ModelRequest) -> Result<AssistantReply, NodeError> {
-        let tools: Vec<Value> = request.tools.iter().map(|t| json!({
-            "type": "function",
-            "function": {
-                "name": t.name,
-                "description": t.description,
-                "parameters": t.input_schema,
-            }
-        })).collect();
+        let tools: Vec<Value> = request
+            .tools
+            .iter()
+            .map(|t| {
+                json!({
+                    "type": "function",
+                    "function": {
+                        "name": t.name,
+                        "description": t.description,
+                        "parameters": t.input_schema,
+                    }
+                })
+            })
+            .collect();
 
         let body = json!({
             "model": self.model,
@@ -269,8 +272,9 @@ impl NvidiaClient {
             }
         });
 
-        let resp = self.client
-            .post(&format!("{}/chat/completions", self.base_url))
+        let resp = self
+            .client
+            .post(format!("{}/chat/completions", self.base_url))
             .bearer_auth(&self.api_key)
             .json(&body)
             .send()
@@ -282,7 +286,10 @@ impl NvidiaClient {
             return Err(NodeError::Failure(format!("API error: {}", err_text)));
         }
 
-        let data: Value = resp.json().await.map_err(|e| NodeError::Failure(e.to_string()))?;
+        let data: Value = resp
+            .json()
+            .await
+            .map_err(|e| NodeError::Failure(e.to_string()))?;
         self.parse_response(data)
     }
 
@@ -322,7 +329,7 @@ impl NvidiaClient {
 
         let resp = self
             .client
-            .post(&format!("{}/chat/completions", self.base_url))
+            .post(format!("{}/chat/completions", self.base_url))
             .bearer_auth(&self.api_key)
             .json(&body)
             .send()
@@ -363,7 +370,7 @@ impl NvidiaClient {
 
     fn parse_response(&self, data: Value) -> Result<AssistantReply, NodeError> {
         let choice = &data["choices"][0]["message"];
-        
+
         let mut tool_calls = Vec::new();
         if let Some(calls) = choice["tool_calls"].as_array() {
             for call in calls {
@@ -385,30 +392,14 @@ impl NvidiaClient {
                 choice["content"].clone()
             },
             tool_calls,
-            response_metadata: data["usage"].clone().as_object().cloned().unwrap_or_default().into_iter().collect(),
+            response_metadata: data["usage"]
+                .clone()
+                .as_object()
+                .cloned()
+                .unwrap_or_default()
+                .into_iter()
+                .collect(),
         })
-    }
-}
-
-// ============================================================================
-// AGENT INTEGRATION: Streaming Model Callback
-// ============================================================================
-
-/// Wraps NvidiaClient for use in AgentBuilder with streaming support
-pub struct StreamingModel {
-    client: NvidiaClient,
-    /// Channel to emit reasoning/content chunks as custom stream events
-    event_tx: Option<mpsc::Sender<(Option<String>, Option<String>)>>,
-}
-
-impl StreamingModel {
-    pub fn new(client: NvidiaClient) -> Self {
-        Self { client, event_tx: None }
-    }
-
-    pub fn with_event_sender(mut self, tx: mpsc::Sender<(Option<String>, Option<String>)>) -> Self {
-        self.event_tx = Some(tx);
-        self
     }
 }
 
@@ -419,8 +410,7 @@ impl StreamingModel {
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
     // Load API key from environment
-    let api_key = std::env::var("NVIDIA_API_KEY")
-        .expect("Set NVIDIA_API_KEY environment variable");
+    let api_key = std::env::var("NVIDIA_API_KEY").expect("Set NVIDIA_API_KEY environment variable");
 
     let client = NvidiaClient::new(api_key);
 
@@ -442,7 +432,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     };
 
     let response = client.chat(request).await?;
-    
+
     println!("┌─ Response ────────────────────────────────────────────────┐");
     if let Some(content) = response.content.as_str() {
         println!("│ {}", content);
@@ -464,7 +454,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
 
     println!("┌─ Streaming response ──────────────────────────────────────┐");
     let mut stream = client.chat_stream(request).await?;
-    
+
     let mut full_reasoning = String::new();
     let mut full_content = String::new();
 
@@ -561,25 +551,23 @@ async fn main() -> Result<(), Box<dyn Error>> {
     println!("┌─ Agent streaming events ──────────────────────────────────┐");
     while let Some(item) = stream.next().await {
         match item {
-            Ok(envoy::stategraph::StreamItem::Event(e)) => {
-                match e.mode {
-                    StreamMode::Messages => {
-                        if let Some(arr) = e.data.as_array() {
-                            if let Some(content) = arr[0].as_str() {
-                                print!("{}", content);
-                                use std::io::{self, Write};
-                                io::stdout().flush()?;
-                            }
+            Ok(envoy::stategraph::StreamItem::Event(e)) => match e.mode {
+                StreamMode::Messages => {
+                    if let Some(arr) = e.data.as_array() {
+                        if let Some(content) = arr[0].as_str() {
+                            print!("{}", content);
+                            use std::io::{self, Write};
+                            io::stdout().flush()?;
                         }
                     }
-                    StreamMode::Custom => {
-                        if let Some(r) = e.data["reasoning"].as_str() {
-                            print!("[thinking: {}]", r);
-                        }
-                    }
-                    _ => {}
                 }
-            }
+                StreamMode::Custom => {
+                    if let Some(r) = e.data["reasoning"].as_str() {
+                        print!("[thinking: {}]", r);
+                    }
+                }
+                _ => {}
+            },
             Ok(envoy::stategraph::StreamItem::Outcome(result)) => {
                 println!("\n└─ Final status: {:?}", result.status);
             }
@@ -610,13 +598,19 @@ fn eval_expression(expr: &str) -> Result<f64, String> {
             } else if expr.contains('-') && !expr.starts_with('-') {
                 let parts: Vec<&str> = expr.split('-').collect();
                 if parts.len() == 2 {
-                    Ok(parts[0].parse::<f64>().unwrap_or(0.0) - parts[1].parse::<f64>().unwrap_or(0.0))
-                } else { Err("complex expr".to_string()) }
+                    Ok(parts[0].parse::<f64>().unwrap_or(0.0)
+                        - parts[1].parse::<f64>().unwrap_or(0.0))
+                } else {
+                    Err("complex expr".to_string())
+                }
             } else if expr.contains('/') {
                 let parts: Vec<&str> = expr.split('/').collect();
                 if parts.len() == 2 {
-                    Ok(parts[0].parse::<f64>().unwrap_or(0.0) / parts[1].parse::<f64>().unwrap_or(1.0))
-                } else { Err("complex expr".to_string()) }
+                    Ok(parts[0].parse::<f64>().unwrap_or(0.0)
+                        / parts[1].parse::<f64>().unwrap_or(1.0))
+                } else {
+                    Err("complex expr".to_string())
+                }
             } else {
                 Err("unsupported".to_string())
             }
@@ -833,7 +827,11 @@ mod tests {
         assert_eq!(reply.content, json!(""));
         assert_eq!(
             reply.tool_calls,
-            [ToolCall::new("call-1", "calculate", json!({"expression": "5*5"}))]
+            [ToolCall::new(
+                "call-1",
+                "calculate",
+                json!({"expression": "5*5"})
+            )]
         );
     }
 }

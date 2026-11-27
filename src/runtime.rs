@@ -177,11 +177,12 @@ impl<S: Send + 'static> Graph<S> {
                         Route::Next(name) => Some(name.as_str()),
                         Route::Branch { targets, select } => {
                             let index = select(&updated);
-                            let target = targets.get(index).ok_or_else(|| RunError::InvalidBranch {
-                                path: run.path.clone(),
-                                index,
-                                choices: targets.len(),
-                            })?;
+                            let target =
+                                targets.get(index).ok_or_else(|| RunError::InvalidBranch {
+                                    path: run.path.clone(),
+                                    index,
+                                    choices: targets.len(),
+                                })?;
                             Some(target.as_str())
                         }
                     };

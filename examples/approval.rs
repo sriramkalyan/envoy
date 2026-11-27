@@ -11,7 +11,9 @@ use std::sync::Arc;
 async fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let [path, thread, command, rest @ ..] = args.as_slice() else {
-        return Err("usage: approval DATABASE THREAD start TEXT | status | answer ID yes|no".into());
+        return Err(
+            "usage: approval DATABASE THREAD start TEXT | status | answer ID yes|no".into(),
+        );
     };
     let mut graph = StateGraph::with_channels(["draft", "approved"]);
     graph.add_node("review", |state, mut ctx| async move {
@@ -25,7 +27,11 @@ async fn main() -> Result<(), Box<dyn Error>> {
         ("start", [draft]) => app.invoke(thread, json!({"draft":draft})).await?,
         ("status", []) => app.get_state(thread).await?.ok_or("thread not found")?,
         ("answer", [id, answer]) if matches!(answer.as_str(), "yes" | "no") => {
-            app.resume(thread, BTreeMap::from([(id.clone(), json!(answer == "yes"))])).await?
+            app.resume(
+                thread,
+                BTreeMap::from([(id.clone(), json!(answer == "yes"))]),
+            )
+            .await?
         }
         _ => return Err("expected start TEXT, status, or answer ID yes|no".into()),
     };

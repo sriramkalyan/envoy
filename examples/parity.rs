@@ -1,12 +1,12 @@
 //! Differential test driver. Feed it the JSON scenarios from tests/parity/compare.py.
 
-use futures::StreamExt;
 use envoy::checkpoint::MemoryCheckpointer;
 use envoy::pregel::{Channel, Pregel};
 use envoy::stategraph::{
     Destination, NodeOutput, RunConfig, RunInput, StateError, StateGraph, StateRuntime, StreamItem,
     StreamMode, END, START,
 };
+use futures::StreamExt;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::error::Error;
@@ -27,7 +27,9 @@ fn branches() -> Result<StateGraph, StateError> {
     for (name, tag) in [("alpha", "a"), ("beta", "b"), ("slow", "s")] {
         graph.add_node(name, move |state, _| async move {
             let count = state["log"].as_array().expect("fixture log").len();
-            Ok(NodeOutput::update(json!({"log": [format!("{tag}{count}")]})))
+            Ok(NodeOutput::update(
+                json!({"log": [format!("{tag}{count}")]}),
+            ))
         })?;
     }
     graph.add_node("finish", |state, _| async move {
@@ -129,7 +131,9 @@ fn approval() -> Result<StateGraph, StateError> {
     let mut graph = StateGraph::new();
     graph.add_node("prepare", |state, _| async move {
         let value = state["value"].as_str().expect("fixture text");
-        Ok(NodeOutput::update(json!({"value": format!("{value}:ready")})))
+        Ok(NodeOutput::update(
+            json!({"value": format!("{value}:ready")}),
+        ))
     })?;
     graph.add_node("approve", |state, mut ctx| async move {
         let answer = ctx.interrupt(json!({"text": state["value"]}))?;
@@ -147,10 +151,15 @@ async fn run(name: &str, input: Value) -> Result<Value, StateError> {
         program.add_channel("sample", Channel::EphemeralValue { guard: true })?;
         program.add_channel("reading", Channel::LastValue)?;
         program.add_channel("trail", Channel::Topic { accumulate: true })?;
-        program.add_actor("scale", ["sample"], ["reading", "trail"], |values, _| async move {
-            let reading = values["sample"].as_i64().expect("sample") * 3;
-            Ok(json!({"reading": reading, "trail": reading}))
-        })?;
+        program.add_actor(
+            "scale",
+            ["sample"],
+            ["reading", "trail"],
+            |values, _| async move {
+                let reading = values["sample"].as_i64().expect("sample") * 3;
+                Ok(json!({"reading": reading, "trail": reading}))
+            },
+        )?;
         program.add_actor("adjust", ["reading"], ["trail"], |values, _| async move {
             let reading = values["reading"].as_i64().expect("reading");
             Ok(json!({"trail": reading + 1}))

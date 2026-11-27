@@ -20,7 +20,9 @@ fn validate_condition(condition: &Value, depth: usize) -> Result<(), MemoryError
                     "$eq" | "$ne" => {}
                     "$lt" | "$lte" | "$gt" | "$gte" if operand.is_number() => {}
                     "$lt" | "$lte" | "$gt" | "$gte" => {
-                        return Err(MemoryError::Invalid("ordering filters require a JSON number"));
+                        return Err(MemoryError::Invalid(
+                            "ordering filters require a JSON number",
+                        ));
                     }
                     _ => return Err(MemoryError::UnknownOperator(key.to_owned())),
                 }
@@ -69,7 +71,10 @@ fn condition_matches(value: &Value, condition: &Value) -> bool {
         Value::Object(map) => value.is_object() && matches(map, value),
         Value::Array(items) => value.as_array().is_some_and(|values| {
             values.len() == items.len()
-                && values.iter().zip(items).all(|(v, c)| condition_matches(v, c))
+                && values
+                    .iter()
+                    .zip(items)
+                    .all(|(v, c)| condition_matches(v, c))
         }),
         _ => equal(value, condition),
     }
@@ -91,7 +96,9 @@ fn equal(left: &Value, right: &Value) -> bool {
 }
 
 fn integer(n: &Number) -> Option<i128> {
-    n.as_i64().map(i128::from).or_else(|| n.as_u64().map(i128::from))
+    n.as_i64()
+        .map(i128::from)
+        .or_else(|| n.as_u64().map(i128::from))
 }
 
 fn numbers(left: &Number, right: &Number) -> Option<Ordering> {

@@ -66,9 +66,17 @@ pub enum Breakpoint {
 }
 
 fn matches_breakpoint(nodes: &[ScheduledTask], names: &BTreeSet<String>) -> Vec<String> {
-    if names.is_empty() { return vec![]; }
-    nodes.iter().map(|t| &t.node).filter(|n| names.contains(*n) || names.contains("*"))
-        .cloned().collect::<BTreeSet<_>>().into_iter().collect()
+    if names.is_empty() {
+        return vec![];
+    }
+    nodes
+        .iter()
+        .map(|t| &t.node)
+        .filter(|n| names.contains(*n) || names.contains("*"))
+        .cloned()
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect()
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -104,9 +112,16 @@ struct Journal {
 impl Journal {
     fn fresh(generation: u64, frame: Frame) -> Self {
         Self {
-            format: 1, generation, frame,
-            done: BTreeMap::new(), waiting: BTreeMap::new(), answers: BTreeMap::new(),
-            failures: BTreeMap::new(), barrier_failure: None, breakpoint: None, before_checked: false,
+            format: 1,
+            generation,
+            frame,
+            done: BTreeMap::new(),
+            waiting: BTreeMap::new(),
+            answers: BTreeMap::new(),
+            failures: BTreeMap::new(),
+            barrier_failure: None,
+            breakpoint: None,
+            before_checked: false,
         }
     }
 
@@ -124,27 +139,46 @@ impl Journal {
 
     fn snapshot(&self, version: u64) -> StateSnapshot {
         StateSnapshot {
-            version, step: self.frame.step, state: self.frame.state.clone(), status: self.status(),
-            next: self.frame.tasks.iter().enumerate()
+            version,
+            step: self.frame.step,
+            state: self.frame.state.clone(),
+            status: self.status(),
+            next: self
+                .frame
+                .tasks
+                .iter()
+                .enumerate()
                 .filter(|(index, _)| !self.done.contains_key(index))
-                .map(|(_, task)| task.node.clone()).collect(),
+                .map(|(_, task)| task.node.clone())
+                .collect(),
             interrupts: self.waiting.values().flatten().cloned().collect(),
             breakpoint: self.breakpoint.clone(),
-            errors: self.failures.values().chain(self.barrier_failure.iter()).cloned().collect(),
+            errors: self
+                .failures
+                .values()
+                .chain(self.barrier_failure.iter())
+                .cloned()
+                .collect(),
         }
     }
 
     fn answer(&mut self, supplied: BTreeMap<String, Value>) -> Result<(), StateError> {
         if supplied.is_empty() {
-            return Err(StateError::Resume("supply at least one interrupt ID".into()));
+            return Err(StateError::Resume(
+                "supply at least one interrupt ID".into(),
+            ));
         }
-        let owners: BTreeMap<_, _> = self.waiting.iter().flat_map(|(&slot, interrupts)| {
-            interrupts.iter().map(move |i| (i.id.clone(), slot))
-        }).collect();
+        let owners: BTreeMap<_, _> = self
+            .waiting
+            .iter()
+            .flat_map(|(&slot, interrupts)| interrupts.iter().map(move |i| (i.id.clone(), slot)))
+            .collect();
         // Validate the entire command before consuming any answers.
         for id in supplied.keys() {
             if !owners.contains_key(id) {
-                return Err(StateError::Resume(format!("unknown or already answered ID {id}")));
+                return Err(StateError::Resume(format!(
+                    "unknown or already answered ID {id}"
+                )));
             }
         }
         for (id, value) in supplied {
@@ -163,7 +197,10 @@ fn valid_interrupt_ids<'a>(
     mut waiting: impl Iterator<Item = &'a Interrupt>,
     answers: &BTreeMap<usize, BTreeMap<String, Value>>,
 ) -> bool {
-    let mut ids: BTreeSet<&str> = answers.values().flat_map(|map| map.keys().map(String::as_str)).collect();
+    let mut ids: BTreeSet<&str> = answers
+        .values()
+        .flat_map(|map| map.keys().map(String::as_str))
+        .collect();
     waiting.all(|i| !i.id.is_empty() && ids.insert(i.id.as_str()))
 }
 
@@ -185,7 +222,10 @@ impl StateRuntime {
         workflow: impl Into<String>,
     ) -> Self {
         Self {
-            graph: Arc::new(graph), store, workflow: workflow.into(), namespace: String::new(),
+            graph: Arc::new(graph),
+            store,
+            workflow: workflow.into(),
+            namespace: String::new(),
             gates: Arc::new(Mutex::new(HashMap::new())),
         }
     }
@@ -195,7 +235,10 @@ impl StateRuntime {
     }
 
     pub(super) fn with_store(&self, store: Arc<dyn CheckpointStore>) -> Self {
-        Self { store, ..self.clone() }
+        Self {
+            store,
+            ..self.clone()
+        }
     }
 
     fn key(&self, thread: &str) -> CheckpointKey {
@@ -217,34 +260,58 @@ impl StateRuntime {
     }
 
     fn decode(&self, bytes: &[u8]) -> Result<Journal, StateError> {
-        let journal: Journal = serde_json::from_slice(bytes)
-            .map_err(|err| StateError::Checkpoint(err.to_string()))?;
+        let journal: Journal =
+            serde_json::from_slice(bytes).map_err(|err| StateError::Checkpoint(err.to_string()))?;
         let slots = journal.frame.tasks.len();
-        if journal.format != 1 || journal.generation == 0
-            || journal.done.keys().chain(journal.waiting.keys()).chain(journal.answers.keys())
-                .chain(journal.failures.keys()).any(|slot| *slot >= slots)
-            || journal.done.keys().any(|slot| journal.waiting.contains_key(slot) || journal.failures.contains_key(slot))
+        if journal.format != 1
+            || journal.generation == 0
+            || journal
+                .done
+                .keys()
+                .chain(journal.waiting.keys())
+                .chain(journal.answers.keys())
+                .chain(journal.failures.keys())
+                .any(|slot| *slot >= slots)
+            || journal.done.keys().any(|slot| {
+                journal.waiting.contains_key(slot) || journal.failures.contains_key(slot)
+            })
             || journal.waiting.values().any(Vec::is_empty)
-            || journal.waiting.keys().any(|slot| journal.failures.contains_key(slot))
+            || journal
+                .waiting
+                .keys()
+                .any(|slot| journal.failures.contains_key(slot))
             || !valid_interrupt_ids(journal.waiting.values().flatten(), &journal.answers)
         {
-            return Err(StateError::Checkpoint("invalid journal version or task slots".into()));
+            return Err(StateError::Checkpoint(
+                "invalid journal version or task slots".into(),
+            ));
         }
         self.graph.validate_frame(&journal.frame)?;
         Ok(journal)
     }
 
     async fn persist(
-        &self, key: &CheckpointKey, version: &mut Option<u64>, journal: &Journal,
+        &self,
+        key: &CheckpointKey,
+        version: &mut Option<u64>,
+        journal: &Journal,
     ) -> Result<u64, StateError> {
-        let bytes = serde_json::to_vec(journal).map_err(|e| StateError::Checkpoint(e.to_string()))?;
+        let bytes =
+            serde_json::to_vec(journal).map_err(|e| StateError::Checkpoint(e.to_string()))?;
         let next = self.store.append(key, *version, bytes).await?;
         *version = Some(next);
         Ok(next)
     }
 
-    pub(super) async fn read_scope(&self, key: &CheckpointKey) -> Result<Option<StateSnapshot>, StateError> {
-        self.store.latest(key).await?.map(|s| Ok(self.decode(&s.bytes)?.snapshot(s.version))).transpose()
+    pub(super) async fn read_scope(
+        &self,
+        key: &CheckpointKey,
+    ) -> Result<Option<StateSnapshot>, StateError> {
+        self.store
+            .latest(key)
+            .await?
+            .map(|s| Ok(self.decode(&s.bytes)?.snapshot(s.version)))
+            .transpose()
     }
 
     pub async fn get_state(&self, thread: &str) -> Result<Option<StateSnapshot>, StateError> {
@@ -253,20 +320,33 @@ impl StateRuntime {
 
     /// Inspect a nested invocation using the namespace in its stream events.
     pub async fn get_state_in_namespace(
-        &self, thread: &str, namespace: &str,
+        &self,
+        thread: &str,
+        namespace: &str,
     ) -> Result<Option<StateSnapshot>, StateError> {
-        self.read_scope(&CheckpointKey::new(&self.workflow, thread, namespace)).await
+        self.read_scope(&CheckpointKey::new(&self.workflow, thread, namespace))
+            .await
     }
 
-    pub async fn get_state_at(&self, thread: &str, version: u64) -> Result<Option<StateSnapshot>, StateError> {
-        self.store.get(&self.key(thread), version).await?
-            .map(|s| Ok(self.decode(&s.bytes)?.snapshot(s.version))).transpose()
+    pub async fn get_state_at(
+        &self,
+        thread: &str,
+        version: u64,
+    ) -> Result<Option<StateSnapshot>, StateError> {
+        self.store
+            .get(&self.key(thread), version)
+            .await?
+            .map(|s| Ok(self.decode(&s.bytes)?.snapshot(s.version)))
+            .transpose()
     }
 
     /// Return the newest revision of each superstep, newest first. Paginate
     /// with the final returned version as the exclusive cursor.
     pub async fn history(
-        &self, thread: &str, before: Option<u64>, limit: usize,
+        &self,
+        thread: &str,
+        before: Option<u64>,
+        limit: usize,
     ) -> Result<Vec<StateSnapshot>, StateError> {
         let limit = limit.min(MAX_HISTORY_PAGE);
         let key = self.key(thread);
@@ -281,7 +361,9 @@ impl StateRuntime {
         }
         while out.len() < limit {
             let batch = self.store.history(&key, cursor, 32).await?;
-            if batch.is_empty() { break; }
+            if batch.is_empty() {
+                break;
+            }
             for s in batch {
                 cursor = Some(s.version);
                 let journal = self.decode(&s.bytes)?;
@@ -289,7 +371,9 @@ impl StateRuntime {
                 if previous != identity {
                     out.push(journal.snapshot(s.version));
                     previous = identity;
-                    if out.len() == limit { break; }
+                    if out.len() == limit {
+                        break;
+                    }
                 }
             }
         }
@@ -299,11 +383,19 @@ impl StateRuntime {
     /// Fork at the beginning of the selected superstep into an unused thread.
     /// Its tasks execute with new IDs. The source thread is unchanged.
     pub async fn fork(
-        &self, source: &str, version: u64, target: &str, update: Option<Value>,
+        &self,
+        source: &str,
+        version: u64,
+        target: &str,
+        update: Option<Value>,
     ) -> Result<StateSnapshot, StateError> {
         let key = self.key(target);
         let _permit = self.enter(&key)?;
-        let saved = self.store.get(&self.key(source), version).await?.ok_or(StateError::NotFound)?;
+        let saved = self
+            .store
+            .get(&self.key(source), version)
+            .await?
+            .ok_or(StateError::NotFound)?;
         let mut frame = self.decode(&saved.bytes)?.frame;
         if let Some(patch) = update {
             frame.state = self.graph.apply_input(&frame.state, &patch)?;
@@ -317,32 +409,51 @@ impl StateRuntime {
     /// The caller must address the current revision. Uncommitted siblings
     /// must first be recovered or forked so their writes cannot be lost.
     pub async fn update_state_as(
-        &self, thread: &str, expected: u64, node: &str, patch: Value,
+        &self,
+        thread: &str,
+        expected: u64,
+        node: &str,
+        patch: Value,
     ) -> Result<StateSnapshot, StateError> {
         let key = self.key(thread);
         let _permit = self.enter(&key)?;
         let saved = self.store.latest(&key).await?.ok_or(StateError::NotFound)?;
         if saved.version != expected {
-            return Err(StoreError::Conflict { expected: Some(expected), actual: Some(saved.version) }.into());
+            return Err(StoreError::Conflict {
+                expected: Some(expected),
+                actual: Some(saved.version),
+            }
+            .into());
         }
         let mut journal = self.decode(&saved.bytes)?;
-        if !journal.done.is_empty() || !journal.waiting.is_empty() || !journal.answers.is_empty()
-            || !journal.failures.is_empty() || journal.barrier_failure.is_some() {
+        if !journal.done.is_empty()
+            || !journal.waiting.is_empty()
+            || !journal.answers.is_empty()
+            || !journal.failures.is_empty()
+            || journal.barrier_failure.is_some()
+        {
             return Err(StateError::Unfinished);
         }
-        journal = Journal::fresh(journal.generation, self.graph.update_as(&journal.frame, node, patch)?);
+        journal = Journal::fresh(
+            journal.generation,
+            self.graph.update_as(&journal.frame, node, patch)?,
+        );
         let version = self.persist(&key, &mut Some(expected), &journal).await?;
         Ok(journal.snapshot(version))
     }
 
     pub async fn invoke(&self, thread: &str, input: Value) -> Result<StateSnapshot, StateError> {
-        self.run(thread, RunInput::Input(input), RunConfig::default()).await
+        self.run(thread, RunInput::Input(input), RunConfig::default())
+            .await
     }
 
     /// Run independent thread commands with bounded concurrency. Results
     /// retain submission order and each carries its own error.
     pub async fn batch(
-        &self, commands: Vec<(String, RunInput)>, config: RunConfig, concurrency: NonZeroUsize,
+        &self,
+        commands: Vec<(String, RunInput)>,
+        config: RunConfig,
+        concurrency: NonZeroUsize,
     ) -> Vec<Result<StateSnapshot, StateError>> {
         futures::stream::iter(commands)
             .map(|(thread, input)| {
@@ -354,30 +465,55 @@ impl StateRuntime {
             .await
     }
 
-    pub async fn resume(&self, thread: &str, answers: BTreeMap<String, Value>) -> Result<StateSnapshot, StateError> {
-        self.run(thread, RunInput::Resume(answers), RunConfig::default()).await
+    pub async fn resume(
+        &self,
+        thread: &str,
+        answers: BTreeMap<String, Value>,
+    ) -> Result<StateSnapshot, StateError> {
+        self.run(thread, RunInput::Resume(answers), RunConfig::default())
+            .await
     }
 
     pub async fn recover(&self, thread: &str) -> Result<StateSnapshot, StateError> {
-        self.run(thread, RunInput::Recover, RunConfig::default()).await
+        self.run(thread, RunInput::Recover, RunConfig::default())
+            .await
     }
 
     fn scope(&self, thread: &str, config: RunConfig, sink: Option<EventSink>) -> Arc<Scope> {
-        Arc::new(Scope { key: self.key(thread), checkpoints: self.store.clone(), config, sink, depth: 0 })
+        Arc::new(Scope {
+            key: self.key(thread),
+            checkpoints: self.store.clone(),
+            config,
+            sink,
+            depth: 0,
+        })
     }
 
-    pub async fn run(&self, thread: &str, input: RunInput, config: RunConfig) -> Result<StateSnapshot, StateError> {
-        self.run_scope(self.scope(thread, config, None), input).await
+    pub async fn run(
+        &self,
+        thread: &str,
+        input: RunInput,
+        config: RunConfig,
+    ) -> Result<StateSnapshot, StateError> {
+        self.run_scope(self.scope(thread, config, None), input)
+            .await
     }
 
     /// A bounded stream drives execution when polled. Dropping it drops the
     /// run future. A later recovery continues from the latest persisted writes.
     pub fn stream(
-        &self, thread: &str, input: RunInput, config: RunConfig,
-        modes: impl IntoIterator<Item = StreamMode>, capacity: NonZeroUsize,
+        &self,
+        thread: &str,
+        input: RunInput,
+        config: RunConfig,
+        modes: impl IntoIterator<Item = StreamMode>,
+        capacity: NonZeroUsize,
     ) -> impl Stream<Item = Result<StreamItem, StateError>> + Send + '_ {
         let (sender, mut receiver) = mpsc::channel(capacity.get());
-        let sink = EventSink { sender, modes: Arc::new(modes.into_iter().collect()) };
+        let sink = EventSink {
+            sender,
+            modes: Arc::new(modes.into_iter().collect()),
+        };
         let scope = self.scope(thread, config, Some(sink));
         async_stream::try_stream! {
             let run = self.run_scope(scope, input);
@@ -401,12 +537,21 @@ impl StateRuntime {
     }
 
     pub(super) async fn run_scope(
-        &self, scope: Arc<Scope>, input: RunInput,
+        &self,
+        scope: Arc<Scope>,
+        input: RunInput,
     ) -> Result<StateSnapshot, StateError> {
         let _permit = self.enter(&scope.key)?;
-        for name in scope.config.interrupt_before.iter().chain(&scope.config.interrupt_after) {
+        for name in scope
+            .config
+            .interrupt_before
+            .iter()
+            .chain(&scope.config.interrupt_after)
+        {
             if name != "*" && !self.graph.contains_node(name) {
-                return Err(StateError::Graph(format!("breakpoint references unknown node {name:?}")));
+                return Err(StateError::Graph(format!(
+                    "breakpoint references unknown node {name:?}"
+                )));
             }
         }
         let saved = self.store.latest(&scope.key).await?;
@@ -415,12 +560,15 @@ impl StateRuntime {
         let (mut journal, write) = match input {
             RunInput::Input(input) => {
                 let frame = match prior {
-                    Some(previous) if previous.status() == RunStatus::Complete =>
-                        self.graph.restart(&previous.frame.state, &input)?,
+                    Some(previous) if previous.status() == RunStatus::Complete => {
+                        self.graph.restart(&previous.frame.state, &input)?
+                    }
                     Some(_) => return Err(StateError::Unfinished),
                     None => self.graph.initial(input)?,
                 };
-                let generation = version.unwrap_or(0).checked_add(1)
+                let generation = version
+                    .unwrap_or(0)
+                    .checked_add(1)
                     .ok_or_else(|| StateError::Checkpoint("generation exhausted".into()))?;
                 (Journal::fresh(generation, frame), true)
             }
@@ -458,17 +606,31 @@ impl StateRuntime {
             if journal.frame.step - start_step >= scope.config.recursion_limit {
                 return Err(StateError::Recursion(scope.config.recursion_limit));
             }
-            let skip: BTreeSet<_> = journal.done.keys().chain(journal.waiting.keys()).copied().collect();
+            let skip: BTreeSet<_> = journal
+                .done
+                .keys()
+                .chain(journal.waiting.keys())
+                .copied()
+                .collect();
             let answers = &journal.answers;
             let step = journal.frame.step;
             let generation = journal.generation;
             let snapshot = Arc::new(journal.frame.state.clone());
             let mut pending = self.graph.tasks(
-                &journal.frame, &skip, scope.config.max_concurrency,
-                |slot, task: &ScheduledTask, attempt| NodeContext::new(
-                    scope.clone(), snapshot.clone(), scope.task_id(generation, step, slot), task.node.clone(),
-                    step, attempt, answers.get(&slot).cloned().unwrap_or_default(),
-                ),
+                &journal.frame,
+                &skip,
+                scope.config.max_concurrency,
+                |slot, task: &ScheduledTask, attempt| {
+                    NodeContext::new(
+                        scope.clone(),
+                        snapshot.clone(),
+                        scope.task_id(generation, step, slot),
+                        task.node.clone(),
+                        step,
+                        attempt,
+                        answers.get(&slot).cloned().unwrap_or_default(),
+                    )
+                },
             );
             while let Some((slot, result)) = pending.next().await {
                 let node = &journal.frame.tasks[slot].node;
@@ -486,7 +648,9 @@ impl StateRuntime {
                     Err(NodeError::SubgraphInterrupts(interrupts)) => {
                         let all = journal.waiting.values().flatten().chain(&interrupts);
                         if interrupts.is_empty() || !valid_interrupt_ids(all, answers) {
-                            journal.failures.insert(slot, "empty, duplicate or answered interrupt ID".into());
+                            journal
+                                .failures
+                                .insert(slot, "empty, duplicate or answered interrupt ID".into());
                             "error"
                         } else {
                             journal.waiting.insert(slot, interrupts);
@@ -504,14 +668,31 @@ impl StateRuntime {
                     json!({"event":event,"error":journal.failures.get(&slot),"interrupts":journal.waiting.get(&slot)})
                 }).await;
                 if let Some(out) = journal.done.get(&slot) {
-                    scope.emit(StreamMode::Updates, step, task, || json!({(node):out.update})).await;
+                    scope
+                        .emit(
+                            StreamMode::Updates,
+                            step,
+                            task,
+                            || json!({(node):out.update}),
+                        )
+                        .await;
                 } else if let Some(interrupts) = journal.waiting.get(&slot) {
-                    scope.emit(StreamMode::Updates, step, task, || json!({"__interrupt__":interrupts})).await;
+                    scope
+                        .emit(
+                            StreamMode::Updates,
+                            step,
+                            task,
+                            || json!({"__interrupt__":interrupts}),
+                        )
+                        .await;
                 }
             }
             drop(pending);
             if let Some((&slot, reason)) = journal.failures.first_key_value() {
-                return Err(StateError::Node { node: journal.frame.tasks[slot].node.clone(), reason: reason.clone() });
+                return Err(StateError::Node {
+                    node: journal.frame.tasks[slot].node.clone(),
+                    reason: reason.clone(),
+                });
             }
             if !journal.waiting.is_empty() {
                 return Ok(journal.snapshot(head));
@@ -540,6 +721,14 @@ impl StateRuntime {
 }
 
 async fn emit_barrier(scope: &Scope, journal: &Journal, version: u64) {
-    scope.emit(StreamMode::Values, journal.frame.step, None, || journal.frame.state.clone()).await;
-    scope.emit(StreamMode::Checkpoints, journal.frame.step, None, || json!(journal.snapshot(version))).await;
+    scope
+        .emit(StreamMode::Values, journal.frame.step, None, || {
+            journal.frame.state.clone()
+        })
+        .await;
+    scope
+        .emit(StreamMode::Checkpoints, journal.frame.step, None, || {
+            json!(journal.snapshot(version))
+        })
+        .await;
 }

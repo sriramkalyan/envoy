@@ -280,7 +280,10 @@ pub(crate) struct SqliteDatabase {
 }
 
 impl SqliteDatabase {
-    pub(crate) async fn open(path: impl AsRef<Path>, schema: &'static str) -> Result<Self, StoreError> {
+    pub(crate) async fn open(
+        path: impl AsRef<Path>,
+        schema: &'static str,
+    ) -> Result<Self, StoreError> {
         let path = path.as_ref().to_path_buf();
         let handle = Handle::try_current().map_err(|_| StoreError::NoRuntime)?;
         let connection = handle
@@ -291,7 +294,8 @@ impl SqliteDatabase {
                     | OpenFlags::SQLITE_OPEN_NO_MUTEX;
                 let conn = Connection::open_with_flags(path, flags)?;
                 conn.busy_timeout(Duration::from_secs(5))?;
-                let mode: String = conn.query_row("PRAGMA journal_mode = WAL", [], |row| row.get(0))?;
+                let mode: String =
+                    conn.query_row("PRAGMA journal_mode = WAL", [], |row| row.get(0))?;
                 if mode != "wal" && !(memory && mode == "memory") {
                     return Err(StoreError::JournalMode(mode));
                 }
@@ -343,18 +347,19 @@ impl CheckpointStore for SqliteCheckpointer {
             return Ok(None);
         };
         let key = key.clone();
-        self.db.with_connection(move |connection| {
-            let snapshot = connection
-                .query_row(
-                    "SELECT version, payload FROM rust_langgraph_checkpoints_v1
+        self.db
+            .with_connection(move |connection| {
+                let snapshot = connection
+                    .query_row(
+                        "SELECT version, payload FROM rust_langgraph_checkpoints_v1
                      WHERE workflow = ?1 AND thread_id = ?2 AND namespace = ?3 AND version = ?4",
-                    params![key.workflow, key.thread_id, key.namespace, version],
-                    read_snapshot,
-                )
-                .optional()?;
-            Ok(snapshot)
-        })
-        .await
+                        params![key.workflow, key.thread_id, key.namespace, version],
+                        read_snapshot,
+                    )
+                    .optional()?;
+                Ok(snapshot)
+            })
+            .await
     }
 
     async fn history(
@@ -369,19 +374,26 @@ impl CheckpointStore for SqliteCheckpointer {
             .and_then(|v| i64::try_from(v.saturating_sub(1)).ok())
             .unwrap_or(i64::MAX);
         let page_size = limit.min(MAX_HISTORY_PAGE) as i64;
-        self.db.with_connection(move |connection| {
-            let mut stmt = connection.prepare_cached(
-                "SELECT version, payload FROM rust_langgraph_checkpoints_v1
+        self.db
+            .with_connection(move |connection| {
+                let mut stmt = connection.prepare_cached(
+                    "SELECT version, payload FROM rust_langgraph_checkpoints_v1
                  WHERE workflow = ?1 AND thread_id = ?2 AND namespace = ?3 AND version <= ?4
                  ORDER BY version DESC LIMIT ?5",
-            )?;
-            let rows = stmt.query_map(
-                params![key.workflow, key.thread_id, key.namespace, ceiling, page_size],
-                read_snapshot,
-            )?;
-            Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
-        })
-        .await
+                )?;
+                let rows = stmt.query_map(
+                    params![
+                        key.workflow,
+                        key.thread_id,
+                        key.namespace,
+                        ceiling,
+                        page_size
+                    ],
+                    read_snapshot,
+                )?;
+                Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+            })
+            .await
     }
 
     async fn append(
@@ -392,28 +404,36 @@ impl CheckpointStore for SqliteCheckpointer {
     ) -> Result<u64, StoreError> {
         key.validate()?;
         let key = key.clone();
-        self.db.with_connection(move |connection| {
-            // Obtain the write reservation before reading the head. A writer on
-            // another connection must commit or roll back before this read.
-            let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            let actual = transaction
-                .query_row(
-                    "SELECT version FROM rust_langgraph_checkpoints_v1
+        self.db
+            .with_connection(move |connection| {
+                // Obtain the write reservation before reading the head. A writer on
+                // another connection must commit or roll back before this read.
+                let transaction =
+                    connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+                let actual = transaction
+                    .query_row(
+                        "SELECT version FROM rust_langgraph_checkpoints_v1
                      WHERE workflow = ?1 AND thread_id = ?2 AND namespace = ?3
                      ORDER BY version DESC LIMIT 1",
-                    params![key.workflow, key.thread_id, key.namespace],
-                    read_version,
-                )
-                .optional()?;
-            let version = next_version(expected, actual)?;
-            transaction.execute(
-                "INSERT INTO rust_langgraph_checkpoints_v1
+                        params![key.workflow, key.thread_id, key.namespace],
+                        read_version,
+                    )
+                    .optional()?;
+                let version = next_version(expected, actual)?;
+                transaction.execute(
+                    "INSERT INTO rust_langgraph_checkpoints_v1
                  (workflow, thread_id, namespace, version, payload) VALUES (?1, ?2, ?3, ?4, ?5)",
-                params![key.workflow, key.thread_id, key.namespace, version as i64, bytes],
-            )?;
-            transaction.commit()?;
-            Ok(version)
-        })
-        .await
+                    params![
+                        key.workflow,
+                        key.thread_id,
+                        key.namespace,
+                        version as i64,
+                        bytes
+                    ],
+                )?;
+                transaction.commit()?;
+                Ok(version)
+            })
+            .await
     }
 }

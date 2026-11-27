@@ -119,9 +119,8 @@ impl Default for NodePolicy {
     }
 }
 
-type Handler = dyn Fn(Value, NodeContext) -> BoxFuture<'static, Result<NodeOutput, NodeError>>
-    + Send
-    + Sync;
+type Handler =
+    dyn Fn(Value, NodeContext) -> BoxFuture<'static, Result<NodeOutput, NodeError>> + Send + Sync;
 type Router = dyn Fn(&Value) -> Result<Vec<Destination>, StateError> + Send + Sync;
 type Reduce = dyn Fn(&Value, &Value) -> Result<Value, StateError> + Send + Sync;
 
@@ -290,8 +289,11 @@ impl StateGraph {
     {
         let sources: BTreeSet<String> = sources.into_iter().map(Into::into).collect();
         let target = target.into();
-        if sources.is_empty() || sources.contains(START) || sources.contains(END) || target == START {
-            return Err(StateError::Graph(format!("invalid joining edge to {target:?}")));
+        if sources.is_empty() || sources.contains(START) || sources.contains(END) || target == START
+        {
+            return Err(StateError::Graph(format!(
+                "invalid joining edge to {target:?}"
+            )));
         }
         self.joins.insert(Join { sources, target });
         Ok(self)
@@ -488,12 +490,16 @@ impl CompiledStateGraph {
                 .edges
                 .iter()
                 .flat_map(|(source, targets)| {
-                    targets.iter().map(move |target| (source.clone(), target.clone()))
+                    targets
+                        .iter()
+                        .map(move |target| (source.clone(), target.clone()))
                 })
                 .collect(),
-            joins: self.joins.iter().map(|join| {
-                (join.sources.iter().cloned().collect(), join.target.clone())
-            }).collect(),
+            joins: self
+                .joins
+                .iter()
+                .map(|join| (join.sources.iter().cloned().collect(), join.target.clone()))
+                .collect(),
             conditional_sources: self.routers.keys().cloned().collect(),
         }
     }
@@ -518,7 +524,9 @@ impl CompiledStateGraph {
     }
 
     pub fn apply_input(&self, current: &Value, update: &Value) -> Result<Value, StateError> {
-        Ok(self.apply_updates(current, std::iter::once(update), false)?.0)
+        Ok(self
+            .apply_updates(current, std::iter::once(update), false)?
+            .0)
     }
 
     /// Treat an update as a completed task, including its outgoing static,
@@ -800,10 +808,16 @@ impl CompiledStateGraph {
                 continue;
             }
             for (key, value) in require_object(update)? {
-                if self.channels.as_ref().is_some_and(|channels| !channels.contains(key)) {
+                if self
+                    .channels
+                    .as_ref()
+                    .is_some_and(|channels| !channels.contains(key))
+                {
                     continue;
                 }
-                let lifecycle = self.channel_schedule.as_ref()
+                let lifecycle = self
+                    .channel_schedule
+                    .as_ref()
                     .and_then(|schedule| schedule.lifecycle.get(key));
                 if let Some(ChannelLifecycle::Topic { accumulate }) = lifecycle {
                     if !accumulate && assigned.insert(key) {
@@ -824,13 +838,18 @@ impl CompiledStateGraph {
                     }
                 } else {
                     if !assigned.insert(key)
-                        && !matches!(lifecycle, Some(ChannelLifecycle::Ephemeral { guard: false }))
+                        && !matches!(
+                            lifecycle,
+                            Some(ChannelLifecycle::Ephemeral { guard: false })
+                        )
                     {
                         return Err(StateError::ConcurrentUpdate(key.clone()));
                     }
                     state.insert(key.clone(), value.clone());
                 }
-                if let Some(subscribers) = self.channel_schedule.as_ref()
+                if let Some(subscribers) = self
+                    .channel_schedule
+                    .as_ref()
                     .and_then(|schedule| schedule.subscribers.get(key))
                 {
                     next.pull.extend(subscribers.iter().cloned());
@@ -908,7 +927,11 @@ fn require_object(state: &Value) -> Result<&Map<String, Value>, StateError> {
         .ok_or_else(|| StateError::Graph("expected a JSON state object".into()))
 }
 
-fn append_topic(state: &mut Map<String, Value>, key: &str, update: &Value) -> Result<bool, StateError> {
+fn append_topic(
+    state: &mut Map<String, Value>,
+    key: &str,
+    update: &Value,
+) -> Result<bool, StateError> {
     let values = match update {
         Value::Array(list) => list.as_slice(),
         item => std::slice::from_ref(item),
@@ -916,8 +939,11 @@ fn append_topic(state: &mut Map<String, Value>, key: &str, update: &Value) -> Re
     if values.is_empty() {
         return Ok(false);
     }
-    let topic = state.entry(key.to_owned()).or_insert_with(|| Value::Array(Vec::new()));
-    topic.as_array_mut()
+    let topic = state
+        .entry(key.to_owned())
+        .or_insert_with(|| Value::Array(Vec::new()));
+    topic
+        .as_array_mut()
         .ok_or_else(|| StateError::Graph(format!("topic {key:?} must hold an array")))?
         .extend_from_slice(values);
     Ok(true)

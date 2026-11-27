@@ -14,8 +14,8 @@
 //! - Multi-thread isolation
 //! - Context window handling
 
-use envoy::agent::{AgentBuilder, AssistantReply, ToolCall, ToolSpec, ModelRequest};
-use envoy::checkpoint::{MemoryCheckpointer, SqliteCheckpointer, CheckpointStore};
+use envoy::agent::{AgentBuilder, AssistantReply, ModelRequest, ToolCall, ToolSpec};
+use envoy::checkpoint::{CheckpointStore, MemoryCheckpointer, SqliteCheckpointer};
 use envoy::memory::{InMemoryStore, MemoryQuery, MemoryStore};
 use envoy::stategraph::{
     NodeError, NodePolicy, RunConfig, RunInput, RunStatus, StateError, StateRuntime, StreamItem,
@@ -67,7 +67,6 @@ struct MockToolCall {
 struct MockChunk {
     reasoning: Option<String>,
     content: Option<String>,
-    tool_calls: Option<Vec<MockToolCall>>,
     is_done: bool,
 }
 
@@ -89,7 +88,9 @@ impl MockNvidiaClient {
     }
 
     async fn chat(&self, _request: ModelRequest) -> Result<AssistantReply, NodeError> {
-        let idx = self.call_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let idx = self
+            .call_count
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let responses = self.responses.lock().unwrap();
         let response = responses.get(idx).cloned().unwrap_or(MockResponse {
             content: Some("Default response".to_string()),
@@ -118,12 +119,19 @@ impl MockNvidiaClient {
     async fn chat_stream(
         &self,
         _request: ModelRequest,
-    ) -> Result<impl futures::Stream<Item = Result<(Option<String>, Option<String>), NodeError>>, NodeError> {
-        let idx = self.call_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    ) -> Result<
+        impl futures::Stream<Item = Result<(Option<String>, Option<String>), NodeError>>,
+        NodeError,
+    > {
+        let idx = self
+            .call_count
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let chunks = self.stream_chunks.lock().unwrap();
-        let chunks = chunks.get(idx).cloned().unwrap_or(vec![
-            MockChunk { reasoning: None, content: Some("Default".to_string()), tool_calls: None, is_done: true }
-        ]);
+        let chunks = chunks.get(idx).cloned().unwrap_or(vec![MockChunk {
+            reasoning: None,
+            content: Some("Default".to_string()),
+            is_done: true,
+        }]);
 
         let stream = futures::stream::iter(chunks.into_iter().map(|chunk| {
             if chunk.is_done {
@@ -275,11 +283,15 @@ async fn build_test_agent(
         ),
         |args: SearchArgs, _ctx| async move {
             let limit = args.limit.unwrap_or(3) as usize;
-            let results: Vec<Value> = (0..limit).map(|i| json!({
-                "title": format!("Result {} for {}", i+1, args.query),
-                "url": format!("https://example.com/{}", i),
-                "snippet": "Sample snippet..."
-            })).collect();
+            let results: Vec<Value> = (0..limit)
+                .map(|i| {
+                    json!({
+                        "title": format!("Result {} for {}", i+1, args.query),
+                        "url": format!("https://example.com/{}", i),
+                        "snippet": "Sample snippet..."
+                    })
+                })
+                .collect();
             Ok(json!(results))
         },
     )?;
@@ -320,12 +332,18 @@ async fn build_test_agent(
     )?;
 
     let compiled = agent.build()?;
-    Ok(StateRuntime::new(compiled, checkpointer, "test-nvidia-agent"))
+    Ok(StateRuntime::new(
+        compiled,
+        checkpointer,
+        "test-nvidia-agent",
+    ))
 }
 
 fn eval_simple(expr: &str) -> Option<f64> {
     let expr = expr.replace(" ", "");
-    if let Ok(n) = expr.parse::<f64>() { return Some(n); }
+    if let Ok(n) = expr.parse::<f64>() {
+        return Some(n);
+    }
     if expr.contains('+') {
         let parts: Vec<&str> = expr.split('+').collect();
         Some(parts.iter().filter_map(|p| p.parse::<f64>().ok()).sum())
@@ -336,13 +354,19 @@ fn eval_simple(expr: &str) -> Option<f64> {
         let parts: Vec<&str> = expr.split('-').collect();
         if parts.len() == 2 {
             Some(parts[0].parse::<f64>().ok()? - parts[1].parse::<f64>().ok()?)
-        } else { None }
+        } else {
+            None
+        }
     } else if expr.contains('/') {
         let parts: Vec<&str> = expr.split('/').collect();
         if parts.len() == 2 {
             Some(parts[0].parse::<f64>().ok()? / parts[1].parse::<f64>().ok()?)
-        } else { None }
-    } else { None }
+        } else {
+            None
+        }
+    } else {
+        None
+    }
 }
 
 // ============================================================================
@@ -361,9 +385,15 @@ async fn test_basic_invocation_non_streaming() {
     let checkpointer = Arc::new(MemoryCheckpointer::default());
     let runtime = build_test_agent(mock, checkpointer, false).await.unwrap();
 
-    let result = runtime.invoke("test-1", json!({
-        "messages": [{"role": "user", "content": "Hi"}]
-    })).await.unwrap();
+    let result = runtime
+        .invoke(
+            "test-1",
+            json!({
+                "messages": [{"role": "user", "content": "Hi"}]
+            }),
+        )
+        .await
+        .unwrap();
 
     assert_eq!(result.status, RunStatus::Complete);
     let messages = result.state["messages"].as_array().unwrap();
@@ -377,10 +407,26 @@ async fn test_basic_invocation_non_streaming() {
 async fn test_basic_invocation_streaming() {
     let mock = MockNvidiaClient::new();
     mock.add_stream_chunks(vec![
-        MockChunk { reasoning: Some("Thinking...".to_string()), content: None, tool_calls: None, is_done: false },
-        MockChunk { reasoning: None, content: Some("Hello".to_string()), tool_calls: None, is_done: false },
-        MockChunk { reasoning: None, content: Some(" there!".to_string()), tool_calls: None, is_done: false },
-        MockChunk { reasoning: None, content: None, tool_calls: None, is_done: true },
+        MockChunk {
+            reasoning: Some("Thinking...".to_string()),
+            content: None,
+            is_done: false,
+        },
+        MockChunk {
+            reasoning: None,
+            content: Some("Hello".to_string()),
+            is_done: false,
+        },
+        MockChunk {
+            reasoning: None,
+            content: Some(" there!".to_string()),
+            is_done: false,
+        },
+        MockChunk {
+            reasoning: None,
+            content: None,
+            is_done: true,
+        },
     ]);
 
     let checkpointer = Arc::new(MemoryCheckpointer::default());
@@ -402,10 +448,8 @@ async fn test_basic_invocation_streaming() {
     while let Some(item) = stream.next().await {
         match item {
             Ok(StreamItem::Event(e)) => {
-                if e.mode == StreamMode::Custom {
-                    if e.data["reasoning"].as_str().is_some() {
-                        reasoning_received = true;
-                    }
+                if e.mode == StreamMode::Custom && e.data["reasoning"].as_str().is_some() {
+                    reasoning_received = true;
                 }
                 if e.mode == StreamMode::Messages {
                     if let Some(arr) = e.data.as_array() {
@@ -450,9 +494,15 @@ async fn test_tool_calling_success() {
     let checkpointer = Arc::new(MemoryCheckpointer::default());
     let runtime = build_test_agent(mock, checkpointer, false).await.unwrap();
 
-    let result = runtime.invoke("test-3", json!({
-        "messages": [{"role": "user", "content": "What is 3 * 4?"}]
-    })).await.unwrap();
+    let result = runtime
+        .invoke(
+            "test-3",
+            json!({
+                "messages": [{"role": "user", "content": "What is 3 * 4?"}]
+            }),
+        )
+        .await
+        .unwrap();
 
     assert_eq!(result.status, RunStatus::Complete);
     let messages = result.state["messages"].as_array().unwrap();
@@ -471,9 +521,21 @@ async fn test_tool_calling_concurrent() {
     mock.add_response(MockResponse {
         content: None,
         tool_calls: vec![
-            MockToolCall { id: "call-1".to_string(), name: "calculate".to_string(), arguments: json!({"expression": "10 + 5"}) },
-            MockToolCall { id: "call-2".to_string(), name: "calculate".to_string(), arguments: json!({"expression": "20 * 3"}) },
-            MockToolCall { id: "call-3".to_string(), name: "get_weather".to_string(), arguments: json!({"city": "Tokyo"}) },
+            MockToolCall {
+                id: "call-1".to_string(),
+                name: "calculate".to_string(),
+                arguments: json!({"expression": "10 + 5"}),
+            },
+            MockToolCall {
+                id: "call-2".to_string(),
+                name: "calculate".to_string(),
+                arguments: json!({"expression": "20 * 3"}),
+            },
+            MockToolCall {
+                id: "call-3".to_string(),
+                name: "get_weather".to_string(),
+                arguments: json!({"city": "Tokyo"}),
+            },
         ],
         reasoning: Some("Multiple calculations needed".to_string()),
     });
@@ -511,9 +573,15 @@ async fn test_tool_calling_error_handling() {
     let checkpointer = Arc::new(MemoryCheckpointer::default());
     let runtime = build_test_agent(mock, checkpointer, false).await.unwrap();
 
-    let error = runtime.invoke("test-5", json!({
-        "messages": [{"role": "user", "content": "Weather for ERROR_CITY"}]
-    })).await.unwrap_err();
+    let error = runtime
+        .invoke(
+            "test-5",
+            json!({
+                "messages": [{"role": "user", "content": "Weather for ERROR_CITY"}]
+            }),
+        )
+        .await
+        .unwrap_err();
     assert!(matches!(
         error,
         StateError::Node { node, reason }
@@ -545,9 +613,15 @@ async fn test_tool_calling_retryable_error() {
     let checkpointer = Arc::new(MemoryCheckpointer::default());
     let runtime = build_test_agent(mock, checkpointer, false).await.unwrap();
 
-    let result = runtime.invoke("test-6", json!({
-        "messages": [{"role": "user", "content": "Weather for RETRY_CITY"}]
-    })).await.unwrap();
+    let result = runtime
+        .invoke(
+            "test-6",
+            json!({
+                "messages": [{"role": "user", "content": "Weather for RETRY_CITY"}]
+            }),
+        )
+        .await
+        .unwrap();
 
     assert_eq!(result.status, RunStatus::Complete);
     let history = result.state["messages"].as_array().unwrap();
@@ -580,9 +654,15 @@ async fn test_invalid_tool_arguments() {
     let checkpointer = Arc::new(MemoryCheckpointer::default());
     let runtime = build_test_agent(mock, checkpointer, false).await.unwrap();
 
-    let result = runtime.invoke("test-7", json!({
-        "messages": [{"role": "user", "content": "Calculate invalid"}]
-    })).await.unwrap();
+    let result = runtime
+        .invoke(
+            "test-7",
+            json!({
+                "messages": [{"role": "user", "content": "Calculate invalid"}]
+            }),
+        )
+        .await
+        .unwrap();
 
     assert_eq!(result.status, RunStatus::Complete);
     let messages = result.state["messages"].as_array().unwrap();
@@ -612,16 +692,25 @@ async fn test_unknown_tool() {
     let checkpointer = Arc::new(MemoryCheckpointer::default());
     let runtime = build_test_agent(mock, checkpointer, false).await.unwrap();
 
-    let result = runtime.invoke("test-8", json!({
-        "messages": [{"role": "user", "content": "Use unknown tool"}]
-    })).await.unwrap();
+    let result = runtime
+        .invoke(
+            "test-8",
+            json!({
+                "messages": [{"role": "user", "content": "Use unknown tool"}]
+            }),
+        )
+        .await
+        .unwrap();
 
     assert_eq!(result.status, RunStatus::Complete);
     let messages = result.state["messages"].as_array().unwrap();
     let tool_msgs: Vec<_> = messages.iter().filter(|m| m["role"] == "tool").collect();
     assert_eq!(tool_msgs.len(), 1);
     assert_eq!(tool_msgs[0]["status"], "error");
-    assert!(tool_msgs[0]["content"].as_str().unwrap().contains("unknown"));
+    assert!(tool_msgs[0]["content"]
+        .as_str()
+        .unwrap()
+        .contains("unknown"));
 }
 
 #[tokio::test]
@@ -650,9 +739,15 @@ async fn test_interrupt_and_resume() {
     let runtime = build_test_agent(mock, checkpointer, false).await.unwrap();
 
     // First invocation - should interrupt
-    let result = runtime.invoke("test-9", json!({
-        "messages": [{"role": "user", "content": "Get my profile with history"}]
-    })).await.unwrap();
+    let result = runtime
+        .invoke(
+            "test-9",
+            json!({
+                "messages": [{"role": "user", "content": "Get my profile with history"}]
+            }),
+        )
+        .await
+        .unwrap();
 
     assert_eq!(result.status, RunStatus::Interrupted);
     assert_eq!(result.interrupts.len(), 1);
@@ -661,17 +756,36 @@ async fn test_interrupt_and_resume() {
     let resumed = runtime.resume("test-9", answers).await.unwrap();
     assert_eq!(resumed.status, RunStatus::Complete);
     let messages = resumed.state["messages"].as_array().unwrap();
-    assert_eq!(messages.last().unwrap()["content"], "Here is the user profile");
+    assert_eq!(
+        messages.last().unwrap()["content"],
+        "Here is the user profile"
+    );
 }
 
 #[tokio::test]
 async fn test_streaming_empty_chunks() {
     let mock = MockNvidiaClient::new();
     mock.add_stream_chunks(vec![
-        MockChunk { reasoning: None, content: None, tool_calls: None, is_done: false },
-        MockChunk { reasoning: None, content: Some("Hello".to_string()), tool_calls: None, is_done: false },
-        MockChunk { reasoning: None, content: None, tool_calls: None, is_done: false },
-        MockChunk { reasoning: None, content: None, tool_calls: None, is_done: true },
+        MockChunk {
+            reasoning: None,
+            content: None,
+            is_done: false,
+        },
+        MockChunk {
+            reasoning: None,
+            content: Some("Hello".to_string()),
+            is_done: false,
+        },
+        MockChunk {
+            reasoning: None,
+            content: None,
+            is_done: false,
+        },
+        MockChunk {
+            reasoning: None,
+            content: None,
+            is_done: true,
+        },
     ]);
 
     let checkpointer = Arc::new(MemoryCheckpointer::default());
@@ -705,10 +819,26 @@ async fn test_streaming_empty_chunks() {
 async fn test_streaming_reasoning_only() {
     let mock = MockNvidiaClient::new();
     mock.add_stream_chunks(vec![
-        MockChunk { reasoning: Some("Step 1".to_string()), content: None, tool_calls: None, is_done: false },
-        MockChunk { reasoning: Some("Step 2".to_string()), content: None, tool_calls: None, is_done: false },
-        MockChunk { reasoning: None, content: Some("Answer".to_string()), tool_calls: None, is_done: false },
-        MockChunk { reasoning: None, content: None, tool_calls: None, is_done: true },
+        MockChunk {
+            reasoning: Some("Step 1".to_string()),
+            content: None,
+            is_done: false,
+        },
+        MockChunk {
+            reasoning: Some("Step 2".to_string()),
+            content: None,
+            is_done: false,
+        },
+        MockChunk {
+            reasoning: None,
+            content: Some("Answer".to_string()),
+            is_done: false,
+        },
+        MockChunk {
+            reasoning: None,
+            content: None,
+            is_done: true,
+        },
     ]);
 
     let checkpointer = Arc::new(MemoryCheckpointer::default());
@@ -831,12 +961,18 @@ async fn test_multi_thread_isolation() {
     let runtime = build_test_agent(mock, checkpointer, false).await.unwrap();
 
     // Run two threads concurrently
-    let handle_a = runtime.invoke("thread-a", json!({
-        "messages": [{"role": "user", "content": "Thread A"}]
-    }));
-    let handle_b = runtime.invoke("thread-b", json!({
-        "messages": [{"role": "user", "content": "Thread B"}]
-    }));
+    let handle_a = runtime.invoke(
+        "thread-a",
+        json!({
+            "messages": [{"role": "user", "content": "Thread A"}]
+        }),
+    );
+    let handle_b = runtime.invoke(
+        "thread-b",
+        json!({
+            "messages": [{"role": "user", "content": "Thread B"}]
+        }),
+    );
 
     let (result_a, result_b) = tokio::join!(handle_a, handle_b);
 
@@ -846,10 +982,22 @@ async fn test_multi_thread_isolation() {
     // Verify isolation - each thread has its own messages
     let state_a = runtime.get_state("thread-a").await.unwrap().unwrap();
     let state_b = runtime.get_state("thread-b").await.unwrap().unwrap();
-    
-    let msg_a = state_a.state["messages"].as_array().unwrap().last().unwrap()["content"].as_str().unwrap();
-    let msg_b = state_b.state["messages"].as_array().unwrap().last().unwrap()["content"].as_str().unwrap();
-    
+
+    let msg_a = state_a.state["messages"]
+        .as_array()
+        .unwrap()
+        .last()
+        .unwrap()["content"]
+        .as_str()
+        .unwrap();
+    let msg_b = state_b.state["messages"]
+        .as_array()
+        .unwrap()
+        .last()
+        .unwrap()["content"]
+        .as_str()
+        .unwrap();
+
     assert!(msg_a.contains("Thread A"));
     assert!(msg_b.contains("Thread B"));
 }
@@ -877,7 +1025,10 @@ async fn test_context_window_long_conversation() {
     }
     messages.push(json!({"role": "user", "content": "Final message"}));
 
-    let result = runtime.invoke("test-13", json!({"messages": messages})).await.unwrap();
+    let result = runtime
+        .invoke("test-13", json!({"messages": messages}))
+        .await
+        .unwrap();
     assert_eq!(result.status, RunStatus::Complete);
 }
 
@@ -892,12 +1043,20 @@ async fn test_checkpoint_persistence_and_recovery() {
 
     let database = TempDb::create();
     let checkpointer = Arc::new(SqliteCheckpointer::open(&database.0).await.unwrap());
-    let runtime = build_test_agent(mock.clone(), checkpointer, false).await.unwrap();
+    let runtime = build_test_agent(mock.clone(), checkpointer, false)
+        .await
+        .unwrap();
 
     // First run
-    let result = runtime.invoke("persist-thread", json!({
-        "messages": [{"role": "user", "content": "Persist me"}]
-    })).await.unwrap();
+    let result = runtime
+        .invoke(
+            "persist-thread",
+            json!({
+                "messages": [{"role": "user", "content": "Persist me"}]
+            }),
+        )
+        .await
+        .unwrap();
     assert_eq!(result.status, RunStatus::Complete);
 
     drop(runtime);
@@ -908,7 +1067,6 @@ async fn test_checkpoint_persistence_and_recovery() {
     assert_eq!(state.status, RunStatus::Complete);
     let last_msg = state.state["messages"].as_array().unwrap().last().unwrap();
     assert_eq!(last_msg["content"], "Persisted response");
-
 }
 
 #[tokio::test]
@@ -921,11 +1079,19 @@ async fn test_recovery_after_crash() {
     });
 
     let checkpointer = Arc::new(MemoryCheckpointer::default());
-    let runtime = build_test_agent(mock.clone(), checkpointer.clone(), false).await.unwrap();
+    let runtime = build_test_agent(mock.clone(), checkpointer.clone(), false)
+        .await
+        .unwrap();
 
-    runtime.invoke("crash-thread", json!({
-        "messages": [{"role": "user", "content": "Before crash"}]
-    })).await.unwrap();
+    runtime
+        .invoke(
+            "crash-thread",
+            json!({
+                "messages": [{"role": "user", "content": "Before crash"}]
+            }),
+        )
+        .await
+        .unwrap();
 
     // Simulate crash - new runtime
     let mock2 = MockNvidiaClient::new();
@@ -953,16 +1119,28 @@ async fn test_fork_checkpoint() {
     let checkpointer = Arc::new(MemoryCheckpointer::default());
     let runtime = build_test_agent(mock, checkpointer, false).await.unwrap();
 
-    runtime.invoke("fork-thread", json!({
-        "messages": [{"role": "user", "content": "Original"}]
-    })).await.unwrap();
+    runtime
+        .invoke(
+            "fork-thread",
+            json!({
+                "messages": [{"role": "user", "content": "Original"}]
+            }),
+        )
+        .await
+        .unwrap();
 
     let history = runtime.history("fork-thread", None, 10).await.unwrap();
     let initial = history.last().unwrap();
     assert_eq!(initial.step, 0);
-    let forked = runtime.fork("fork-thread", initial.version, "forked-thread", None).await.unwrap();
+    let forked = runtime
+        .fork("fork-thread", initial.version, "forked-thread", None)
+        .await
+        .unwrap();
     assert_eq!(forked.status, RunStatus::Running);
-    assert_eq!(runtime.recover("forked-thread").await.unwrap().status, RunStatus::Complete);
+    assert_eq!(
+        runtime.recover("forked-thread").await.unwrap().status,
+        RunStatus::Complete
+    );
 }
 
 #[tokio::test]
@@ -977,23 +1155,33 @@ async fn test_update_state_as_manual_edit() {
     let checkpointer = Arc::new(MemoryCheckpointer::default());
     let runtime = build_test_agent(mock, checkpointer, false).await.unwrap();
 
-    runtime.invoke("edit-thread", json!({
-        "messages": [{"role": "user", "content": "Original"}]
-    })).await.unwrap();
+    runtime
+        .invoke(
+            "edit-thread",
+            json!({
+                "messages": [{"role": "user", "content": "Original"}]
+            }),
+        )
+        .await
+        .unwrap();
 
     let current = runtime.get_state("edit-thread").await.unwrap().unwrap();
-    
+
     // Manually update state as if a node had produced it
     let updated = runtime.update_state_as(
-        "edit-thread", 
-        current.version, 
+        "edit-thread",
+        current.version,
         "agent",
         json!({"messages": [{"role": "assistant", "content": "Manually edited!", "id": Uuid::new_v4().to_string()}]})
     ).await.unwrap();
 
     assert!(updated.version > current.version);
     let new_state = runtime.get_state("edit-thread").await.unwrap().unwrap();
-    let last = new_state.state["messages"].as_array().unwrap().last().unwrap();
+    let last = new_state.state["messages"]
+        .as_array()
+        .unwrap()
+        .last()
+        .unwrap();
     assert_eq!(last["content"], "Manually edited!");
 }
 
@@ -1008,13 +1196,22 @@ async fn test_memory_store_cross_thread() {
 
     let checkpointer = Arc::new(MemoryCheckpointer::default());
     let memory = Arc::new(InMemoryStore::default());
-    let runtime = build_test_agent(mock, checkpointer.clone(), false).await.unwrap();
+    let runtime = build_test_agent(mock, checkpointer.clone(), false)
+        .await
+        .unwrap();
 
     // Pre-populate memory
     let namespace = ["users".to_owned(), "thread-xyz".to_owned()];
-    memory.put(&namespace, "prefs", json!({
-        "language": "rust", "theme": "dark"
-    })).await.unwrap();
+    memory
+        .put(
+            &namespace,
+            "prefs",
+            json!({
+                "language": "rust", "theme": "dark"
+            }),
+        )
+        .await
+        .unwrap();
 
     // Use memory in RunConfig
     let config = RunConfig {
@@ -1022,12 +1219,19 @@ async fn test_memory_store_cross_thread() {
         ..Default::default()
     };
 
-    let result = runtime.run("thread-xyz", RunInput::Input(json!({
-        "messages": [{"role": "user", "content": "Use my prefs"}]
-    })), config).await.unwrap();
+    let result = runtime
+        .run(
+            "thread-xyz",
+            RunInput::Input(json!({
+                "messages": [{"role": "user", "content": "Use my prefs"}]
+            })),
+            config,
+        )
+        .await
+        .unwrap();
 
     assert_eq!(result.status, RunStatus::Complete);
-    
+
     // Verify memory accessible
     let prefs = memory.get(&namespace, "prefs").await.unwrap();
     assert_eq!(prefs.unwrap().value["language"], "rust");
@@ -1040,9 +1244,16 @@ async fn test_memory_store_filtered_search() {
     // Insert multiple users
     let namespace = ["users".to_owned()];
     for i in 0..5 {
-        memory.put(&namespace, &format!("user-{}", i), json!({
-            "id": i, "tier": if i % 2 == 0 { "premium" } else { "free" }
-        })).await.unwrap();
+        memory
+            .put(
+                &namespace,
+                &format!("user-{}", i),
+                json!({
+                    "id": i, "tier": if i % 2 == 0 { "premium" } else { "free" }
+                }),
+            )
+            .await
+            .unwrap();
     }
 
     // Filter for premium users
@@ -1083,9 +1294,16 @@ async fn test_temperature_variation() {
         ..Default::default()
     };
 
-    let result = runtime.run("temp-thread", RunInput::Input(json!({
-        "messages": [{"role": "user", "content": "Be creative"}]
-    })), config).await.unwrap();
+    let result = runtime
+        .run(
+            "temp-thread",
+            RunInput::Input(json!({
+                "messages": [{"role": "user", "content": "Be creative"}]
+            })),
+            config,
+        )
+        .await
+        .unwrap();
 
     assert_eq!(result.status, RunStatus::Complete);
 }
@@ -1102,9 +1320,15 @@ async fn test_empty_user_message() {
     let checkpointer = Arc::new(MemoryCheckpointer::default());
     let runtime = build_test_agent(mock, checkpointer, false).await.unwrap();
 
-    let result = runtime.invoke("empty-thread", json!({
-        "messages": [{"role": "user", "content": ""}]
-    })).await.unwrap();
+    let result = runtime
+        .invoke(
+            "empty-thread",
+            json!({
+                "messages": [{"role": "user", "content": ""}]
+            }),
+        )
+        .await
+        .unwrap();
 
     assert_eq!(result.status, RunStatus::Complete);
 }
@@ -1130,9 +1354,15 @@ async fn test_very_long_tool_result() {
     let checkpointer = Arc::new(MemoryCheckpointer::default());
     let runtime = build_test_agent(mock, checkpointer, false).await.unwrap();
 
-    let result = runtime.invoke("long-thread", json!({
-        "messages": [{"role": "user", "content": "Search for everything"}]
-    })).await.unwrap();
+    let result = runtime
+        .invoke(
+            "long-thread",
+            json!({
+                "messages": [{"role": "user", "content": "Search for everything"}]
+            }),
+        )
+        .await
+        .unwrap();
 
     assert_eq!(result.status, RunStatus::Complete);
     let messages = result.state["messages"].as_array().unwrap();
@@ -1197,12 +1427,24 @@ async fn test_batch_execution() {
     let checkpointer = Arc::new(MemoryCheckpointer::default());
     let runtime = build_test_agent(mock, checkpointer, false).await.unwrap();
 
-    let commands: Vec<_> = (0..5).map(|i| (
-        format!("batch-thread-{}", i),
-        RunInput::Input(json!({"messages": [{"role": "user", "content": format!("Batch {}", i)}]}))
-    )).collect();
+    let commands: Vec<_> = (0..5)
+        .map(|i| {
+            (
+                format!("batch-thread-{}", i),
+                RunInput::Input(
+                    json!({"messages": [{"role": "user", "content": format!("Batch {}", i)}]}),
+                ),
+            )
+        })
+        .collect();
 
-    let results = runtime.batch(commands, RunConfig::default(), std::num::NonZeroUsize::new(3).unwrap()).await;
+    let results = runtime
+        .batch(
+            commands,
+            RunConfig::default(),
+            std::num::NonZeroUsize::new(3).unwrap(),
+        )
+        .await;
 
     assert_eq!(results.len(), 5);
     for result in results {
@@ -1241,9 +1483,15 @@ async fn test_recursion_limit() {
         ..Default::default()
     };
 
-    let result = runtime.run("recursion-thread", RunInput::Input(json!({
-        "messages": [{"role": "user", "content": "Loop forever"}]
-    })), config).await;
+    let result = runtime
+        .run(
+            "recursion-thread",
+            RunInput::Input(json!({
+                "messages": [{"role": "user", "content": "Loop forever"}]
+            })),
+            config,
+        )
+        .await;
 
     // Should hit recursion limit
     assert!(result.is_err());
@@ -1322,9 +1570,15 @@ async fn test_structured_output_parsing() {
     let checkpointer = Arc::new(MemoryCheckpointer::default());
     let runtime = build_test_agent(mock, checkpointer, false).await.unwrap();
 
-    let result = runtime.invoke("struct-thread", json!({
-        "messages": [{"role": "user", "content": "Get user profile with history"}]
-    })).await.unwrap();
+    let result = runtime
+        .invoke(
+            "struct-thread",
+            json!({
+                "messages": [{"role": "user", "content": "Get user profile with history"}]
+            }),
+        )
+        .await
+        .unwrap();
 
     assert_eq!(result.status, RunStatus::Complete);
     let messages = result.state["messages"].as_array().unwrap();
@@ -1347,9 +1601,15 @@ async fn test_unicode_and_special_characters() {
     let checkpointer = Arc::new(MemoryCheckpointer::default());
     let runtime = build_test_agent(mock, checkpointer, false).await.unwrap();
 
-    let result = runtime.invoke("unicode-thread", json!({
-        "messages": [{"role": "user", "content": "Hello 世界 🌟"}]
-    })).await.unwrap();
+    let result = runtime
+        .invoke(
+            "unicode-thread",
+            json!({
+                "messages": [{"role": "user", "content": "Hello 世界 🌟"}]
+            }),
+        )
+        .await
+        .unwrap();
 
     assert_eq!(result.status, RunStatus::Complete);
     let last = result.state["messages"].as_array().unwrap().last().unwrap();
@@ -1378,9 +1638,15 @@ async fn test_tool_result_as_array() {
     let checkpointer = Arc::new(MemoryCheckpointer::default());
     let runtime = build_test_agent(mock, checkpointer, false).await.unwrap();
 
-    let result = runtime.invoke("array-thread", json!({
-        "messages": [{"role": "user", "content": "Search"}]
-    })).await.unwrap();
+    let result = runtime
+        .invoke(
+            "array-thread",
+            json!({
+                "messages": [{"role": "user", "content": "Search"}]
+            }),
+        )
+        .await
+        .unwrap();
 
     let messages = result.state["messages"].as_array().unwrap();
     let tool_msgs: Vec<_> = messages.iter().filter(|m| m["role"] == "tool").collect();

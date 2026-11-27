@@ -3,19 +3,19 @@
 //! Run with: cargo test --test comprehensive_agent
 
 use envoy::agent::{AgentBuilder, AssistantReply, ToolCall, ToolSpec};
-use envoy::checkpoint::{MemoryCheckpointer, SqliteCheckpointer, CheckpointStore};
+use envoy::checkpoint::{CheckpointStore, MemoryCheckpointer, SqliteCheckpointer};
 use envoy::functional::{Entrypoint, Final};
-use envoy::memory::{InMemoryStore, MemoryStore, MemoryQuery};
+use envoy::memory::{InMemoryStore, MemoryQuery, MemoryStore};
 use envoy::pregel::{Channel, Pregel};
 use envoy::stategraph::{
-    Breakpoint, NodeError, NodeOutput, NodePolicy, RunConfig, RunInput, RunStatus, StateGraph, StateRuntime, StateSnapshot, StreamMode, END, START,
+    Breakpoint, NodeError, NodeOutput, NodePolicy, RunConfig, RunInput, RunStatus, StateGraph,
+    StateRuntime, StreamMode, END, START,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
-use std::sync::Arc;
 use std::num::NonZeroUsize;
-use tokio;
+use std::sync::Arc;
 use uuid::Uuid;
 
 #[path = "support/storage_file.rs"]
@@ -46,31 +46,21 @@ struct SearchFlightsArgs {
     date: String,
 }
 
-#[derive(Debug, Deserialize)]
-struct BookHotelArgs {
-    city: String,
-    check_in: String,
-    check_out: String,
-    guests: u8,
-}
-
 // ============================================================================
 // MOCK SERVICES
 // ============================================================================
 
-async fn mock_search_flights(args: SearchFlightsArgs, _task_id: String) -> Result<Value, NodeError> {
+async fn mock_search_flights(
+    args: SearchFlightsArgs,
+    _task_id: String,
+) -> Result<Value, NodeError> {
     Ok(json!({
+        "from": args.from,
+        "to": args.to,
+        "date": args.date,
         "flights": [
             {"airline": "TestAir", "price": 300, "duration": "4h"},
         ]
-    }))
-}
-
-async fn mock_book_hotel(args: BookHotelArgs, _task_id: String) -> Result<Value, NodeError> {
-    Ok(json!({
-        "confirmation": "TEST-123",
-        "hotel": "Test Hotel",
-        "total": 500,
     }))
 }
 
@@ -81,25 +71,26 @@ async fn mock_book_hotel(args: BookHotelArgs, _task_id: String) -> Result<Value,
 async fn build_test_agent(
     checkpointer: Arc<dyn CheckpointStore>,
 ) -> Result<StateRuntime, Box<dyn std::error::Error>> {
-    let mut agent = AgentBuilder::new(|request, mut ctx| {
-        async move {
-            let last = request.messages.last().ok_or("no messages")?;
-            if last["role"] == "tool" && last["name"] == "execute_booking" {
-                return Ok(AssistantReply::text("Booking confirmed!"));
-            }
-            if let Some(plan) = last["content"].as_str()
-                .and_then(|text| text.strip_prefix("Plan a trip to "))
-            {
-                let approved = ctx.interrupt(json!({"plan": plan, "message": "Approve?"}))?;
-                if approved != true {
-                    return Ok(AssistantReply::text("Cancelled."));
-                }
-                return Ok(AssistantReply::calling([ToolCall::new(
-                    "booking-1", "execute_booking", json!({"plan": plan}),
-                )]));
-            }
-            Ok(AssistantReply::text("Tell me your travel plans."))
+    let mut agent = AgentBuilder::new(|request, mut ctx| async move {
+        let last = request.messages.last().ok_or("no messages")?;
+        if last["role"] == "tool" && last["name"] == "execute_booking" {
+            return Ok(AssistantReply::text("Booking confirmed!"));
         }
+        if let Some(plan) = last["content"]
+            .as_str()
+            .and_then(|text| text.strip_prefix("Plan a trip to "))
+        {
+            let approved = ctx.interrupt(json!({"plan": plan, "message": "Approve?"}))?;
+            if approved != true {
+                return Ok(AssistantReply::text("Cancelled."));
+            }
+            return Ok(AssistantReply::calling([ToolCall::new(
+                "booking-1",
+                "execute_booking",
+                json!({"plan": plan}),
+            )]));
+        }
+        Ok(AssistantReply::text("Tell me your travel plans."))
     });
 
     // Tools
@@ -110,15 +101,21 @@ async fn build_test_agent(
         mock_search_flights(args, ctx.call_id).await
     })?;
 
-    agent.add_tool(ToolSpec::new(
-        "execute_booking", "Execute booking",
-        json!({"type":"object","properties":{"plan":{"type":"string"}},"required":["plan"]}),
-    ), |args: Value, _ctx| async move {
-        Ok(json!({"status": "confirmed", "plan": args["plan"]}))
-    })?;
+    agent.add_tool(
+        ToolSpec::new(
+            "execute_booking",
+            "Execute booking",
+            json!({"type":"object","properties":{"plan":{"type":"string"}},"required":["plan"]}),
+        ),
+        |args: Value, _ctx| async move { Ok(json!({"status": "confirmed", "plan": args["plan"]})) },
+    )?;
 
     let compiled = agent.build()?;
-    Ok(StateRuntime::new(compiled, checkpointer, "test-travel-agent"))
+    Ok(StateRuntime::new(
+        compiled,
+        checkpointer,
+        "test-travel-agent",
+    ))
 }
 
 async fn build_test_functional(
@@ -129,14 +126,20 @@ async fn build_test_functional(
         checkpointer,
         |input, previous, mut ctx| async move {
             let mut plan: TestTravelPlan = if let Some(prev) = previous {
-                serde_json::from_value(prev)
-                    .map_err(|error| NodeError::Failure(format!("invalid saved travel plan: {error}")))?
+                serde_json::from_value(prev).map_err(|error| {
+                    NodeError::Failure(format!("invalid saved travel plan: {error}"))
+                })?
             } else {
                 TestTravelPlan {
                     destination: input["destination"].as_str().unwrap_or("").to_string(),
                     budget_usd: input["budget_usd"].as_u64().unwrap_or(0) as u32,
-                    interests: input["interests"].as_array()
-                        .map(|a| a.iter().filter_map(|v| v.as_str().map(|s| s.to_string())).collect())
+                    interests: input["interests"]
+                        .as_array()
+                        .map(|a| {
+                            a.iter()
+                                .filter_map(|v| v.as_str().map(|s| s.to_string()))
+                                .collect()
+                        })
                         .unwrap_or_default(),
                     approved: false,
                     itinerary: None,
@@ -154,7 +157,10 @@ async fn build_test_functional(
                 plan.booking_confirmation = Some("BKG-TEST".to_string());
             }
 
-            Ok(Final { value: json!({"done": true}), save: json!(plan) })
+            Ok(Final {
+                value: json!({"done": true}),
+                save: json!(plan),
+            })
         },
     )?)
 }
@@ -168,9 +174,15 @@ async fn test_agent_basic_invocation() {
     let checkpointer = Arc::new(MemoryCheckpointer::default());
     let runtime = build_test_agent(checkpointer).await.unwrap();
 
-    let result = runtime.invoke("test-thread-1", json!({
-        "messages": [{"role": "user", "content": "I want to go to Paris"}]
-    })).await.unwrap();
+    let result = runtime
+        .invoke(
+            "test-thread-1",
+            json!({
+                "messages": [{"role": "user", "content": "I want to go to Paris"}]
+            }),
+        )
+        .await
+        .unwrap();
 
     assert_eq!(result.status, RunStatus::Complete);
     assert!(result.state["messages"].as_array().unwrap().len() >= 2);
@@ -182,9 +194,15 @@ async fn test_agent_with_interrupt_and_resume() {
     let runtime = build_test_agent(checkpointer).await.unwrap();
 
     // First invocation - should interrupt for approval
-    let result = runtime.invoke("test-thread-2", json!({
-        "messages": [{"role": "user", "content": "Plan a trip to Tokyo, budget 5000"}]
-    })).await.unwrap();
+    let result = runtime
+        .invoke(
+            "test-thread-2",
+            json!({
+                "messages": [{"role": "user", "content": "Plan a trip to Tokyo, budget 5000"}]
+            }),
+        )
+        .await
+        .unwrap();
 
     // Should be interrupted
     assert_eq!(result.status, RunStatus::Interrupted);
@@ -233,18 +251,28 @@ async fn test_functional_api() {
     let functional = build_test_functional(checkpointer).await.unwrap();
 
     // First call - creates plan and interrupts
-    let result = functional.invoke("func-thread-1", json!({
-        "destination": "London", "budget_usd": 2000, "interests": ["history"]
-    })).await.unwrap();
+    let result = functional
+        .invoke(
+            "func-thread-1",
+            json!({
+                "destination": "London", "budget_usd": 2000, "interests": ["history"]
+            }),
+        )
+        .await
+        .unwrap();
 
     assert_eq!(result.snapshot.status, RunStatus::Interrupted);
     assert!(!result.snapshot.interrupts.is_empty());
 
     // Resume with approval
     let interrupt_id = result.snapshot.interrupts[0].id.clone();
-    let resumed = functional.resume("func-thread-1", BTreeMap::from([
-        (interrupt_id, json!(true))
-    ])).await.unwrap();
+    let resumed = functional
+        .resume(
+            "func-thread-1",
+            BTreeMap::from([(interrupt_id, json!(true))]),
+        )
+        .await
+        .unwrap();
 
     assert_eq!(resumed.snapshot.status, RunStatus::Complete);
     assert_eq!(resumed.value, Some(json!({"done": true})));
@@ -259,14 +287,28 @@ async fn test_memory_store_cross_thread() {
     let memory = Arc::new(InMemoryStore::default());
 
     // Thread 1 writes
-    memory.put(&["users".into(), "thread-1".into()], "profile", json!({
-        "name": "Alice", "tier": "gold"
-    })).await.unwrap();
+    memory
+        .put(
+            &["users".into(), "thread-1".into()],
+            "profile",
+            json!({
+                "name": "Alice", "tier": "gold"
+            }),
+        )
+        .await
+        .unwrap();
 
     // Thread 2 writes
-    memory.put(&["users".into(), "thread-2".into()], "profile", json!({
-        "name": "Bob", "tier": "silver"
-    })).await.unwrap();
+    memory
+        .put(
+            &["users".into(), "thread-2".into()],
+            "profile",
+            json!({
+                "name": "Bob", "tier": "silver"
+            }),
+        )
+        .await
+        .unwrap();
 
     // Search across threads
     let query = MemoryQuery {
@@ -280,7 +322,10 @@ async fn test_memory_store_cross_thread() {
     assert_eq!(page.items[0].value["name"], "Alice");
 
     // List namespaces
-    let namespaces = memory.list_namespaces(&["users".to_string()], None, 10).await.unwrap();
+    let namespaces = memory
+        .list_namespaces(&["users".to_string()], None, 10)
+        .await
+        .unwrap();
     assert_eq!(namespaces.len(), 2);
 }
 
@@ -290,16 +335,30 @@ async fn test_checkpoint_history_and_fork() {
     let runtime = build_test_agent(checkpointer.clone()).await.unwrap();
 
     // Run to completion
-    runtime.invoke("history-thread", json!({
-        "messages": [{"role": "user", "content": "Trip to Berlin"}]
-    })).await.unwrap();
+    runtime
+        .invoke(
+            "history-thread",
+            json!({
+                "messages": [{"role": "user", "content": "Trip to Berlin"}]
+            }),
+        )
+        .await
+        .unwrap();
 
     // Check history
     let history = runtime.history("history-thread", None, 10).await.unwrap();
     assert!(!history.is_empty());
 
     // Fork from first version
-    let forked = runtime.fork("history-thread", history.last().unwrap().version, "forked-thread", None).await.unwrap();
+    let forked = runtime
+        .fork(
+            "history-thread",
+            history.last().unwrap().version,
+            "forked-thread",
+            None,
+        )
+        .await
+        .unwrap();
     assert_eq!(forked.status, RunStatus::Running); // Forked at step 0, ready to run
 
     // Update state manually
@@ -317,9 +376,15 @@ async fn test_recovery_after_crash() {
     let runtime = build_test_agent(checkpointer.clone()).await.unwrap();
 
     // Run to completion
-    runtime.invoke("recovery-thread", json!({
-        "messages": [{"role": "user", "content": "Trip to Madrid"}]
-    })).await.unwrap();
+    runtime
+        .invoke(
+            "recovery-thread",
+            json!({
+                "messages": [{"role": "user", "content": "Trip to Madrid"}]
+            }),
+        )
+        .await
+        .unwrap();
 
     // Simulate crash: new runtime with same checkpointer
     drop(runtime);
@@ -334,25 +399,37 @@ async fn test_pregel_actors() {
     let checkpointer = Arc::new(MemoryCheckpointer::default());
     let mut pregel = Pregel::new(["input_channel"], ["output_channel"]);
 
-    pregel.add_channel("input_channel", Channel::Topic { accumulate: true }).unwrap();
-    pregel.add_channel("output_channel", Channel::LastValue).unwrap();
+    pregel
+        .add_channel("input_channel", Channel::Topic { accumulate: true })
+        .unwrap();
+    pregel
+        .add_channel("output_channel", Channel::LastValue)
+        .unwrap();
 
-    pregel.add_actor(
-        "processor",
-        ["input_channel"],
-        ["output_channel"],
-        |input, ctx| async move {
-            let count = input["input_channel"].as_array().map_or(0, Vec::len);
-            ctx.write_custom(json!({"processed": count})).await;
-            Ok(json!({"output_channel": {"count": count}}))
-        }
-    ).unwrap();
+    pregel
+        .add_actor(
+            "processor",
+            ["input_channel"],
+            ["output_channel"],
+            |input, ctx| async move {
+                let count = input["input_channel"].as_array().map_or(0, Vec::len);
+                ctx.write_custom(json!({"processed": count})).await;
+                Ok(json!({"output_channel": {"count": count}}))
+            },
+        )
+        .unwrap();
 
     let pregel_runtime = pregel.compile(checkpointer, "test-pregel").unwrap();
 
-    let result = pregel_runtime.invoke("pregel-thread", json!({
-        "input_channel": [{"data": 1}, {"data": 2}]
-    })).await.unwrap();
+    let result = pregel_runtime
+        .invoke(
+            "pregel-thread",
+            json!({
+                "input_channel": [{"data": 1}, {"data": 2}]
+            }),
+        )
+        .await
+        .unwrap();
 
     assert_eq!(result.status, RunStatus::Complete);
     assert_eq!(result.state["output_channel"]["count"], 2);
@@ -362,11 +439,19 @@ async fn test_pregel_actors() {
 async fn test_subgraph_delegation() {
     // Build a simple subgraph
     let mut subgraph = StateGraph::with_channels(["input", "output"]);
-    subgraph.add_node("process", |state, _ctx| async move {
-        let input = state["input"].as_str().unwrap_or("");
-        Ok(NodeOutput::update(json!({"output": format!("Processed: {}", input)})))
-    }).unwrap();
-    subgraph.add_edge(START, "process").unwrap().add_edge("process", END).unwrap();
+    subgraph
+        .add_node("process", |state, _ctx| async move {
+            let input = state["input"].as_str().unwrap_or("");
+            Ok(NodeOutput::update(
+                json!({"output": format!("Processed: {}", input)}),
+            ))
+        })
+        .unwrap();
+    subgraph
+        .add_edge(START, "process")
+        .unwrap()
+        .add_edge("process", END)
+        .unwrap();
     let compiled_sub = subgraph.compile().unwrap();
 
     let checkpointer = Arc::new(MemoryCheckpointer::default());
@@ -374,19 +459,28 @@ async fn test_subgraph_delegation() {
 
     // Parent graph that calls subgraph
     let mut parent = StateGraph::with_channels(["request", "response"]);
-    parent.add_node("delegate", move |state, mut ctx| {
-        let sub_runtime = sub_runtime.clone();
-        async move {
-            let req = state["request"].as_str().unwrap_or("");
-            let result = ctx.subgraph(&sub_runtime, json!({"input": req})).await?;
-            Ok(NodeOutput::update(json!({"response": result["output"]})))
-        }
-    }).unwrap();
-    parent.add_edge(START, "delegate").unwrap().add_edge("delegate", END).unwrap();
+    parent
+        .add_node("delegate", move |state, mut ctx| {
+            let sub_runtime = sub_runtime.clone();
+            async move {
+                let req = state["request"].as_str().unwrap_or("");
+                let result = ctx.subgraph(&sub_runtime, json!({"input": req})).await?;
+                Ok(NodeOutput::update(json!({"response": result["output"]})))
+            }
+        })
+        .unwrap();
+    parent
+        .add_edge(START, "delegate")
+        .unwrap()
+        .add_edge("delegate", END)
+        .unwrap();
     let compiled_parent = parent.compile().unwrap();
 
     let parent_runtime = StateRuntime::new(compiled_parent, checkpointer, "parent-v1");
-    let result = parent_runtime.invoke("subgraph-thread", json!({"request": "hello"})).await.unwrap();
+    let result = parent_runtime
+        .invoke("subgraph-thread", json!({"request": "hello"}))
+        .await
+        .unwrap();
 
     assert_eq!(result.status, RunStatus::Complete);
     assert_eq!(result.state["response"], "Processed: hello");
@@ -395,16 +489,26 @@ async fn test_subgraph_delegation() {
 #[tokio::test]
 async fn test_concurrent_tool_calls() {
     let checkpointer = Arc::new(MemoryCheckpointer::default());
-    let mut agent = AgentBuilder::new(|request, _ctx| {
-        async move {
-            if request.messages.last().is_some_and(|message| message["role"] == "tool") {
-                return Ok(AssistantReply::text("Flights found"));
-            }
-            Ok(AssistantReply::calling([
-                ToolCall::new("1", "search_flights", json!({"from": "A", "to": "B", "date": "2025-01-01"})),
-                ToolCall::new("2", "search_flights", json!({"from": "C", "to": "D", "date": "2025-01-02"})),
-            ]))
+    let mut agent = AgentBuilder::new(|request, _ctx| async move {
+        if request
+            .messages
+            .last()
+            .is_some_and(|message| message["role"] == "tool")
+        {
+            return Ok(AssistantReply::text("Flights found"));
         }
+        Ok(AssistantReply::calling([
+            ToolCall::new(
+                "1",
+                "search_flights",
+                json!({"from": "A", "to": "B", "date": "2025-01-01"}),
+            ),
+            ToolCall::new(
+                "2",
+                "search_flights",
+                json!({"from": "C", "to": "D", "date": "2025-01-02"}),
+            ),
+        ]))
     });
 
     agent.add_tool(ToolSpec::new(
@@ -417,13 +521,21 @@ async fn test_concurrent_tool_calls() {
     }).unwrap();
 
     let runtime = StateRuntime::new(agent.build().unwrap(), checkpointer, "concurrent-test");
-    let result = runtime.invoke("concurrent-thread", json!({
-        "messages": [{"role": "user", "content": "Search flights"}]
-    })).await.unwrap();
+    let result = runtime
+        .invoke(
+            "concurrent-thread",
+            json!({
+                "messages": [{"role": "user", "content": "Search flights"}]
+            }),
+        )
+        .await
+        .unwrap();
 
     assert_eq!(result.status, RunStatus::Complete);
     // Both tool calls should have executed
-    let tool_messages: Vec<_> = result.state["messages"].as_array().unwrap()
+    let tool_messages: Vec<_> = result.state["messages"]
+        .as_array()
+        .unwrap()
         .iter()
         .filter(|m| m["role"] == "tool")
         .collect();
@@ -436,9 +548,15 @@ async fn test_sqlite_checkpointer_persistence() {
     {
         let checkpointer = Arc::new(SqliteCheckpointer::open(&db.0).await.unwrap());
         let runtime = build_test_agent(checkpointer).await.unwrap();
-        runtime.invoke("sqlite-thread", json!({
-            "messages": [{"role": "user", "content": "SQLite test trip"}]
-        })).await.unwrap();
+        runtime
+            .invoke(
+                "sqlite-thread",
+                json!({
+                    "messages": [{"role": "user", "content": "SQLite test trip"}]
+                }),
+            )
+            .await
+            .unwrap();
     }
 
     // New runtime with same database
@@ -447,7 +565,6 @@ async fn test_sqlite_checkpointer_persistence() {
     let state = runtime2.get_state("sqlite-thread").await.unwrap().unwrap();
 
     assert_eq!(state.status, RunStatus::Complete);
-
 }
 
 #[tokio::test]
@@ -458,27 +575,38 @@ async fn test_node_policy_retry() {
     let attempt_count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let counter = attempt_count.clone();
 
-    graph.add_node("flaky", move |state, _ctx| {
-        let counter = counter.clone();
-        async move {
-            let n = counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
-            if n < 3 {
-                return Err(NodeError::Retryable(format!("Attempt {}", n)));
+    graph
+        .add_node("flaky", move |_, _ctx| {
+            let counter = counter.clone();
+            async move {
+                let n = counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+                if n < 3 {
+                    return Err(NodeError::Retryable(format!("Attempt {}", n)));
+                }
+                Ok(NodeOutput::update(json!({"data": "success"})))
             }
-            Ok(NodeOutput::update(json!({"data": "success"})))
-        }
-    }).unwrap();
+        })
+        .unwrap();
 
     // Set retry policy BEFORE compile
     use std::time::Duration;
-    graph.node_policy("flaky", NodePolicy {
-        max_attempts: 3,
-        initial_backoff: Duration::from_millis(1),
-        max_backoff: Duration::from_millis(10),
-        timeout: None,
-    }).unwrap();
+    graph
+        .node_policy(
+            "flaky",
+            NodePolicy {
+                max_attempts: 3,
+                initial_backoff: Duration::from_millis(1),
+                max_backoff: Duration::from_millis(10),
+                timeout: None,
+            },
+        )
+        .unwrap();
 
-    graph.add_edge(START, "flaky").unwrap().add_edge("flaky", END).unwrap();
+    graph
+        .add_edge(START, "flaky")
+        .unwrap()
+        .add_edge("flaky", END)
+        .unwrap();
 
     let compiled = graph.compile().unwrap();
     let runtime = StateRuntime::new(compiled, checkpointer, "retry-test");
@@ -493,15 +621,23 @@ async fn test_breakpoints() {
     let checkpointer = Arc::new(MemoryCheckpointer::default());
     let mut graph = StateGraph::with_channels(["step"]);
 
-    graph.add_node("step1", |state, _ctx| async move {
-        Ok(NodeOutput::update(json!({"step": 1})))
-    }).unwrap();
-    graph.add_node("step2", |state, _ctx| async move {
-        Ok(NodeOutput::update(json!({"step": 2})))
-    }).unwrap();
-    graph.add_edge(START, "step1").unwrap()
-        .add_edge("step1", "step2").unwrap()
-        .add_edge("step2", END).unwrap();
+    graph
+        .add_node("step1", |_, _ctx| async move {
+            Ok(NodeOutput::update(json!({"step": 1})))
+        })
+        .unwrap();
+    graph
+        .add_node("step2", |_, _ctx| async move {
+            Ok(NodeOutput::update(json!({"step": 2})))
+        })
+        .unwrap();
+    graph
+        .add_edge(START, "step1")
+        .unwrap()
+        .add_edge("step1", "step2")
+        .unwrap()
+        .add_edge("step2", END)
+        .unwrap();
 
     let compiled = graph.compile().unwrap();
     let runtime = StateRuntime::new(compiled, checkpointer, "breakpoint-test");
@@ -509,7 +645,10 @@ async fn test_breakpoints() {
     let mut config = RunConfig::default();
     config.interrupt_before.insert("step2".to_string());
 
-    let result = runtime.run("bp-thread", RunInput::Input(json!({})), config).await.unwrap();
+    let result = runtime
+        .run("bp-thread", RunInput::Input(json!({})), config)
+        .await
+        .unwrap();
 
     assert_eq!(result.status, RunStatus::Interrupted);
     assert!(result.breakpoint.is_some());
@@ -532,9 +671,16 @@ async fn test_full_travel_planning_workflow() {
 
     // Pre-populate user preferences
     let namespace = ["users".into(), "integration-thread".into()];
-    memory.put(&namespace, "prefs", json!({
-        "preferred_airline": "TestAir", "seat": "aisle"
-    })).await.unwrap();
+    memory
+        .put(
+            &namespace,
+            "prefs",
+            json!({
+                "preferred_airline": "TestAir", "seat": "aisle"
+            }),
+        )
+        .await
+        .unwrap();
 
     let runtime = build_test_agent(checkpointer.clone()).await.unwrap();
     let functional = build_test_functional(checkpointer).await.unwrap();
@@ -548,9 +694,13 @@ async fn test_full_travel_planning_workflow() {
 
     // Step 2: Resume with approval
     let interrupt_id = result.interrupts[0].id.clone();
-    let approved = runtime.resume("integration-thread", BTreeMap::from([
-        (interrupt_id, json!(true))
-    ])).await.unwrap();
+    let approved = runtime
+        .resume(
+            "integration-thread",
+            BTreeMap::from([(interrupt_id, json!(true))]),
+        )
+        .await
+        .unwrap();
 
     assert_eq!(approved.status, RunStatus::Complete);
 
@@ -562,9 +712,13 @@ async fn test_full_travel_planning_workflow() {
     assert_eq!(func_result.snapshot.status, RunStatus::Interrupted);
 
     let func_interrupt = func_result.snapshot.interrupts[0].id.clone();
-    let func_done = functional.resume("integration-thread-func", BTreeMap::from([
-        (func_interrupt, json!(true))
-    ])).await.unwrap();
+    let func_done = functional
+        .resume(
+            "integration-thread-func",
+            BTreeMap::from([(func_interrupt, json!(true))]),
+        )
+        .await
+        .unwrap();
 
     assert_eq!(func_done.snapshot.status, RunStatus::Complete);
 
@@ -574,10 +728,21 @@ async fn test_full_travel_planning_workflow() {
     assert_eq!(prefs.unwrap().value["preferred_airline"], "TestAir");
 
     // Step 5: Check history
-    let history = runtime.history("integration-thread", None, 10).await.unwrap();
+    let history = runtime
+        .history("integration-thread", None, 10)
+        .await
+        .unwrap();
     assert!(history.len() >= 2); // Initial + resume
 
     // Step 6: Fork and continue separately
-    let forked = runtime.fork("integration-thread", history.last().unwrap().version, "forked-integration", None).await.unwrap();
+    let forked = runtime
+        .fork(
+            "integration-thread",
+            history.last().unwrap().version,
+            "forked-integration",
+            None,
+        )
+        .await
+        .unwrap();
     assert_eq!(forked.status, RunStatus::Running);
 }

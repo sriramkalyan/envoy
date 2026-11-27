@@ -77,7 +77,10 @@ impl Default for MemoryQuery {
 
 impl MemoryQuery {
     fn validate(&self) -> Result<(), MemoryError> {
-        validate_cursor(&self.prefix, self.after.as_ref().map(|id| id.namespace.as_slice()))?;
+        validate_cursor(
+            &self.prefix,
+            self.after.as_ref().map(|id| id.namespace.as_slice()),
+        )?;
         filter::validate(&self.filter)
     }
 }
@@ -142,7 +145,8 @@ impl From<serde_json::Error> for MemoryError {
 
 #[async_trait]
 pub trait MemoryStore: Send + Sync {
-    async fn get(&self, namespace: &[String], key: &str) -> Result<Option<MemoryItem>, MemoryError>;
+    async fn get(&self, namespace: &[String], key: &str)
+        -> Result<Option<MemoryItem>, MemoryError>;
 
     /// Insert or atomically replace a JSON object at this address.
     async fn put(&self, namespace: &[String], key: &str, value: Value) -> Result<(), MemoryError>;
@@ -189,7 +193,9 @@ fn validate_cursor(prefix: &[String], after: Option<&[String]>) -> Result<(), Me
     if let Some(namespace) = after {
         validate_address(namespace)?;
         if !namespace.starts_with(prefix) {
-            return Err(MemoryError::Invalid("memory cursor is outside the search prefix"));
+            return Err(MemoryError::Invalid(
+                "memory cursor is outside the search prefix",
+            ));
         }
     }
     Ok(())
@@ -204,7 +210,9 @@ fn validate_document(namespace: &[String], value: &Value) -> Result<(), MemoryEr
 }
 
 fn now_ms() -> Result<i64, MemoryError> {
-    let elapsed = SystemTime::now().duration_since(UNIX_EPOCH).map_err(|_| MemoryError::Clock)?;
+    let elapsed = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|_| MemoryError::Clock)?;
     i64::try_from(elapsed.as_millis()).map_err(|_| MemoryError::Clock)
 }
 
@@ -244,7 +252,11 @@ pub struct InMemoryStore {
 
 #[async_trait]
 impl MemoryStore for InMemoryStore {
-    async fn get(&self, namespace: &[String], key: &str) -> Result<Option<MemoryItem>, MemoryError> {
+    async fn get(
+        &self,
+        namespace: &[String],
+        key: &str,
+    ) -> Result<Option<MemoryItem>, MemoryError> {
         validate_address(namespace)?;
         let id = MemoryId::from_parts(namespace, key);
         Ok(self.index.read().await.items.get(&id).cloned())
@@ -259,10 +271,18 @@ impl MemoryStore for InMemoryStore {
             item.value = value;
             item.updated_at_ms = item.updated_at_ms.max(now);
         } else {
-            *index.namespace_counts.entry(namespace.to_owned()).or_default() += 1;
+            *index
+                .namespace_counts
+                .entry(namespace.to_owned())
+                .or_default() += 1;
             index.items.insert(
                 id.clone(),
-                MemoryItem { id, value, created_at_ms: now, updated_at_ms: now },
+                MemoryItem {
+                    id,
+                    value,
+                    created_at_ms: now,
+                    updated_at_ms: now,
+                },
             );
         }
         Ok(())
@@ -271,7 +291,11 @@ impl MemoryStore for InMemoryStore {
     async fn delete(&self, namespace: &[String], key: &str) -> Result<bool, MemoryError> {
         validate_address(namespace)?;
         let mut index = self.index.write().await;
-        if index.items.remove(&MemoryId::from_parts(namespace, key)).is_none() {
+        if index
+            .items
+            .remove(&MemoryId::from_parts(namespace, key))
+            .is_none()
+        {
             return Ok(false);
         }
         if let Some(count) = index.namespace_counts.get_mut(namespace) {

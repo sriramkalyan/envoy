@@ -20,7 +20,10 @@ pub struct Final {
 
 impl From<Value> for Final {
     fn from(value: Value) -> Self {
-        Self { save: value.clone(), value }
+        Self {
+            save: value.clone(),
+            value,
+        }
     }
 }
 
@@ -33,8 +36,8 @@ pub struct FunctionResult {
 
 impl From<StateSnapshot> for FunctionResult {
     fn from(snapshot: StateSnapshot) -> Self {
-        let value = (snapshot.status == RunStatus::Complete)
-            .then(|| snapshot.state["result"].clone());
+        let value =
+            (snapshot.status == RunStatus::Complete).then(|| snapshot.state["result"].clone());
         Self { value, snapshot }
     }
 }
@@ -46,7 +49,9 @@ pub struct Entrypoint {
 
 impl Entrypoint {
     pub fn new<F, Fut>(
-        workflow: impl Into<String>, store: Arc<dyn CheckpointStore>, body: F,
+        workflow: impl Into<String>,
+        store: Arc<dyn CheckpointStore>,
+        body: F,
     ) -> Result<Self, StateError>
     where
         F: Fn(Value, Option<Value>, NodeContext) -> Fut + Send + Sync + 'static,
@@ -57,25 +62,38 @@ impl Entrypoint {
             let call = body(state["input"].clone(), state.get("previous").cloned(), ctx);
             async move {
                 let result = call.await?;
-                Ok(NodeOutput::update(json!({"result":result.value, "previous":result.save})))
+                Ok(NodeOutput::update(
+                    json!({"result":result.value, "previous":result.save}),
+                ))
             }
         })?;
-        graph.add_edge(START, "entrypoint")?.add_edge("entrypoint", END)?;
-        Ok(Self { runtime: StateRuntime::new(graph.compile()?, store, workflow) })
+        graph
+            .add_edge(START, "entrypoint")?
+            .add_edge("entrypoint", END)?;
+        Ok(Self {
+            runtime: StateRuntime::new(graph.compile()?, store, workflow),
+        })
     }
 
     pub async fn invoke(&self, thread: &str, input: Value) -> Result<FunctionResult, StateError> {
-        self.run(thread, RunInput::Input(input), RunConfig::default()).await
+        self.run(thread, RunInput::Input(input), RunConfig::default())
+            .await
     }
 
     pub async fn resume(
-        &self, thread: &str, answers: BTreeMap<String, Value>,
+        &self,
+        thread: &str,
+        answers: BTreeMap<String, Value>,
     ) -> Result<FunctionResult, StateError> {
-        self.run(thread, RunInput::Resume(answers), RunConfig::default()).await
+        self.run(thread, RunInput::Resume(answers), RunConfig::default())
+            .await
     }
 
     pub async fn run(
-        &self, thread: &str, input: RunInput, config: RunConfig,
+        &self,
+        thread: &str,
+        input: RunInput,
+        config: RunConfig,
     ) -> Result<FunctionResult, StateError> {
         let request = match input {
             RunInput::Input(value) => RunInput::Input(json!({"input":value})),

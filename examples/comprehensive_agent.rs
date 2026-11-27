@@ -16,20 +16,19 @@
 //! - Recovery, forking, update_state_as
 
 use envoy::agent::{AgentBuilder, AssistantReply, ToolCall, ToolSpec};
-use envoy::checkpoint::{MemoryCheckpointer, SqliteCheckpointer, CheckpointStore};
-use envoy::functional::{Entrypoint, Final, FunctionResult};
-use envoy::memory::{InMemoryStore, MemoryStore, MemoryQuery, MemoryItem};
+use envoy::checkpoint::{CheckpointStore, MemoryCheckpointer, SqliteCheckpointer};
+use envoy::functional::{Entrypoint, Final};
+use envoy::memory::{InMemoryStore, MemoryQuery, MemoryStore};
 use envoy::pregel::{Channel, Pregel, PregelRuntime};
 use envoy::stategraph::{
-    CompiledStateGraph, NodeError, NodeOutput, StreamEvent,
-    RunConfig, RunInput, RunStatus, StateGraph, StateRuntime, StateSnapshot, StreamMode, StreamItem, END, START,
+    CompiledStateGraph, NodeError, NodeOutput, RunConfig, RunInput, StateGraph, StateRuntime,
+    StreamEvent, StreamMode, END, START,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::error::Error;
 use std::sync::Arc;
-use std::num::NonZeroUsize;
 use uuid::Uuid;
 
 // ============================================================================
@@ -76,8 +75,13 @@ struct GetWeatherArgs {
 
 async fn mock_search_flights(args: SearchFlightsArgs, task_id: String) -> Result<Value, NodeError> {
     // Simulate external API call with idempotency key
-    println!("[Flight API] Searching {} -> {} on {} (idempotency: {})",
-        args.from, args.to, args.date, &task_id[..8]);
+    println!(
+        "[Flight API] Searching {} -> {} on {} (idempotency: {})",
+        args.from,
+        args.to,
+        args.date,
+        &task_id[..8]
+    );
     Ok(json!({
         "flights": [
             {"airline": "SkyHigh", "price": 450, "duration": "5h 30m"},
@@ -87,8 +91,14 @@ async fn mock_search_flights(args: SearchFlightsArgs, task_id: String) -> Result
 }
 
 async fn mock_book_hotel(args: BookHotelArgs, task_id: String) -> Result<Value, NodeError> {
-    println!("[Hotel API] Booking {} in {} for {} guests (idempotency: {})",
-        args.city, args.check_in, args.guests, &task_id[..8]);
+    println!(
+        "[Hotel API] Booking {} from {} to {} for {} guests (idempotency: {})",
+        args.city,
+        args.check_in,
+        args.check_out,
+        args.guests,
+        &task_id[..8]
+    );
     Ok(json!({
         "confirmation": format!("HTL-{}", Uuid::new_v4().to_string()[..8].to_uppercase()),
         "hotel": "Grand Plaza",
@@ -107,32 +117,51 @@ async fn mock_get_weather(args: GetWeatherArgs, _task_id: String) -> Result<Valu
 
 fn build_booking_subgraph() -> Result<CompiledStateGraph, Box<dyn Error>> {
     let mut graph = StateGraph::with_channels([
-        "booking_request", "flight_options", "hotel_confirmation", "booking_status"
+        "booking_request",
+        "flight_options",
+        "hotel_confirmation",
+        "booking_status",
     ]);
 
     graph.add_node("search_flights", |state, mut ctx| async move {
         let req = &state["booking_request"];
-        let result = ctx.task("search_flights", json!({
-            "from": req["from"], "to": req["to"], "date": req["date"]
-        }), |task_id, input| async move {
-            let args = serde_json::from_value(input)
-                .map_err(|error| NodeError::Failure(format!("invalid flight request: {error}")))?;
-            mock_search_flights(args, task_id).await
-        }).await?;
+        let result = ctx
+            .task(
+                "search_flights",
+                json!({
+                    "from": req["from"], "to": req["to"], "date": req["date"]
+                }),
+                |task_id, input| async move {
+                    let args = serde_json::from_value(input).map_err(|error| {
+                        NodeError::Failure(format!("invalid flight request: {error}"))
+                    })?;
+                    mock_search_flights(args, task_id).await
+                },
+            )
+            .await?;
         Ok(NodeOutput::update(json!({"flight_options": result})))
     })?;
 
     graph.add_node("book_hotel", |state, mut ctx| async move {
         let req = &state["booking_request"];
-        let result = ctx.task("book_hotel", json!({
-            "city": req["to"], "check_in": req["date"], "check_out": req["return_date"],
-            "guests": req["guests"]
-        }), |task_id, input| async move {
-            let args = serde_json::from_value(input)
-                .map_err(|error| NodeError::Failure(format!("invalid hotel request: {error}")))?;
-            mock_book_hotel(args, task_id).await
-        }).await?;
-        Ok(NodeOutput::update(json!({"hotel_confirmation": result, "booking_status": "confirmed"})))
+        let result = ctx
+            .task(
+                "book_hotel",
+                json!({
+                    "city": req["to"], "check_in": req["date"], "check_out": req["return_date"],
+                    "guests": req["guests"]
+                }),
+                |task_id, input| async move {
+                    let args = serde_json::from_value(input).map_err(|error| {
+                        NodeError::Failure(format!("invalid hotel request: {error}"))
+                    })?;
+                    mock_book_hotel(args, task_id).await
+                },
+            )
+            .await?;
+        Ok(NodeOutput::update(
+            json!({"hotel_confirmation": result, "booking_status": "confirmed"}),
+        ))
     })?;
 
     graph.add_edge(START, "search_flights")?;
@@ -173,7 +202,6 @@ fn build_notification_pregel() -> Result<PregelRuntime, Box<dyn Error>> {
 
 async fn build_main_agent(
     checkpointer: Arc<dyn CheckpointStore>,
-    memory_store: Option<Arc<dyn MemoryStore>>,
 ) -> Result<StateRuntime, Box<dyn Error>> {
     // Build booking subgraph
     let booking_graph = build_booking_subgraph()?;
@@ -191,7 +219,8 @@ async fn build_main_agent(
                 let approved = last["content"].as_bool().unwrap_or(false);
                 if approved {
                     return Ok(AssistantReply::calling([ToolCall::new(
-                        "booking-1", "execute_booking",
+                        "booking-1",
+                        "execute_booking",
                         json!({"approved": true}),
                     )]));
                 } else {
@@ -201,7 +230,9 @@ async fn build_main_agent(
 
             // Check if booking subgraph completed
             if role == "tool" && last["name"].as_str() == Some("execute_booking") {
-                return Ok(AssistantReply::text("Your trip is booked! Check your email for confirmations."));
+                return Ok(AssistantReply::text(
+                    "Your trip is booked! Check your email for confirmations.",
+                ));
             }
 
             // First turn: ask for travel details or present plan for approval
@@ -211,7 +242,9 @@ async fn build_main_agent(
             if plan["approved"].as_bool().unwrap_or(false) && plan["itinerary"].is_null() {
                 // Need to execute booking
                 return Ok(AssistantReply::calling([ToolCall::new(
-                    "booking-1", "execute_booking", json!({"approved": true}),
+                    "booking-1",
+                    "execute_booking",
+                    json!({"approved": true}),
                 )]));
             }
 
@@ -221,7 +254,7 @@ async fn build_main_agent(
                     "plan": plan,
                     "message": "Please approve or modify this travel plan."
                 });
-                let answer = ctx.interrupt(prompt)?;
+                ctx.interrupt(prompt)?;
                 return Ok(AssistantReply::text("")); // Will be replaced by resume
             }
 
@@ -280,12 +313,7 @@ async fn build_main_agent(
     let compiled = agent.build()?;
 
     // Create runtime with memory store if provided
-    let mut runtime = StateRuntime::new(compiled, checkpointer, "travel-agent-v1");
-    if let Some(mem) = memory_store {
-        // Note: memory is passed via RunConfig at invocation time
-    }
-
-    Ok(runtime)
+    Ok(StateRuntime::new(compiled, checkpointer, "travel-agent-v1"))
 }
 
 // ============================================================================
@@ -300,14 +328,20 @@ async fn build_functional_workflow(
         checkpointer,
         |input, previous, mut ctx| async move {
             let mut plan: TravelPlan = if let Some(prev) = previous {
-                serde_json::from_value(prev)
-                    .map_err(|error| NodeError::Failure(format!("invalid saved travel plan: {error}")))?
+                serde_json::from_value(prev).map_err(|error| {
+                    NodeError::Failure(format!("invalid saved travel plan: {error}"))
+                })?
             } else {
                 TravelPlan {
                     destination: input["destination"].as_str().unwrap_or("").to_string(),
                     budget_usd: input["budget_usd"].as_u64().unwrap_or(0) as u32,
-                    interests: input["interests"].as_array()
-                        .map(|a| a.iter().filter_map(|v| v.as_str().map(|s| s.to_string())).collect())
+                    interests: input["interests"]
+                        .as_array()
+                        .map(|a| {
+                            a.iter()
+                                .filter_map(|v| v.as_str().map(|s| s.to_string()))
+                                .collect()
+                        })
                         .unwrap_or_default(),
                     approved: false,
                     itinerary: None,
@@ -330,10 +364,16 @@ async fn build_functional_workflow(
             }
 
             if plan.approved && plan.booking_confirmation.is_none() {
-                plan.booking_confirmation = Some(format!("BKG-{}", Uuid::new_v4().to_string()[..8].to_uppercase()));
+                plan.booking_confirmation = Some(format!(
+                    "BKG-{}",
+                    Uuid::new_v4().to_string()[..8].to_uppercase()
+                ));
             }
 
-            Ok(Final { value: json!({"status": "done"}), save: json!(plan) })
+            Ok(Final {
+                value: json!({"status": "done"}),
+                save: json!(plan),
+            })
         },
     )?)
 }
@@ -351,7 +391,7 @@ enum StorageMode {
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let storage = args.get(0).map(|s| s.as_str()).unwrap_or("memory");
+    let storage = args.first().map(|s| s.as_str()).unwrap_or("memory");
     let thread_id = args.get(1).map(|s| s.as_str()).unwrap_or("demo-thread-001");
 
     let mode = match storage {
@@ -379,15 +419,21 @@ async fn main() -> Result<(), Box<dyn Error>> {
 
     // Pre-populate some cross-thread memory
     let user_namespace = ["users".into(), thread_id.into()];
-    memory_store.put(&user_namespace, "profile", json!({
-        "name": "Alex Traveler", "tier": "gold", "past_trips": 12
-    })).await?;
+    memory_store
+        .put(
+            &user_namespace,
+            "profile",
+            json!({
+                "name": "Alex Traveler", "tier": "gold", "past_trips": 12
+            }),
+        )
+        .await?;
 
     // -----------------------------------------------------------------------
     // 2. BUILD ALL COMPONENTS
     // -----------------------------------------------------------------------
     println!("▶ Building agent graph...");
-    let agent_runtime = build_main_agent(checkpointer.clone(), Some(memory_store.clone())).await?;
+    let agent_runtime = build_main_agent(checkpointer.clone()).await?;
 
     println!("▶ Building functional workflow...");
     let functional = build_functional_workflow(checkpointer.clone()).await?;
@@ -440,35 +486,58 @@ async fn main() -> Result<(), Box<dyn Error>> {
     // 4. DEMO: INTERRUPT + RESUME
     // -----------------------------------------------------------------------
     println!("\n═══ INTERRUPT + RESUME DEMO ═══");
-    let state = agent_runtime.get_state(thread_id).await?.ok_or("no state")?;
+    let state = agent_runtime
+        .get_state(thread_id)
+        .await?
+        .ok_or("no state")?;
     println!("  Status after stream: {:?}", state.status);
     println!("  Interrupts pending: {}", state.interrupts.len());
 
     if let Some(interrupt) = state.interrupts.first() {
         println!("  Interrupt ID: {}", interrupt.id);
-        println!("  Prompt: {}", serde_json::to_string_pretty(&interrupt.value)?);
+        println!(
+            "  Prompt: {}",
+            serde_json::to_string_pretty(&interrupt.value)?
+        );
 
         // Resume with approval
         let answers = BTreeMap::from([(interrupt.id.clone(), json!(true))]);
         let resumed = agent_runtime.resume(thread_id, answers).await?;
         println!("  Resumed status: {:?}", resumed.status);
-        println!("  Final messages: {}", resumed.state["messages"].as_array().map(|a| a.len()).unwrap_or(0));
+        println!(
+            "  Final messages: {}",
+            resumed.state["messages"]
+                .as_array()
+                .map(|a| a.len())
+                .unwrap_or(0)
+        );
     }
 
     // -----------------------------------------------------------------------
     // 5. DEMO: FUNCTIONAL API
     // -----------------------------------------------------------------------
     println!("\n═══ FUNCTIONAL API DEMO ═══");
-    let func_result = functional.invoke("functional-thread", json!({
-        "destination": "Paris", "budget_usd": 2500, "interests": ["museums", "food"]
-    })).await?;
+    let func_result = functional
+        .invoke(
+            "functional-thread",
+            json!({
+                "destination": "Paris", "budget_usd": 2500, "interests": ["museums", "food"]
+            }),
+        )
+        .await?;
     println!("  Functional result: {:?}", func_result.value);
-    println!("  Saved plan: {}", serde_json::to_string_pretty(&func_result.snapshot.state)?);
+    println!(
+        "  Saved plan: {}",
+        serde_json::to_string_pretty(&func_result.snapshot.state)?
+    );
 
     // Resume functional workflow
-    let func_resumed = functional.resume("functional-thread", BTreeMap::from([
-        (func_result.snapshot.interrupts[0].id.clone(), json!(true))
-    ])).await?;
+    let func_resumed = functional
+        .resume(
+            "functional-thread",
+            BTreeMap::from([(func_result.snapshot.interrupts[0].id.clone(), json!(true))]),
+        )
+        .await?;
     println!("  After resume: {:?}", func_resumed.value);
 
     // -----------------------------------------------------------------------
@@ -495,18 +564,29 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let history = agent_runtime.history(thread_id, None, 10).await?;
     println!("  History entries: {}", history.len());
     for (i, snap) in history.iter().enumerate() {
-        println!("    [{}] v{} step={} status={:?} tasks={}",
-            i, snap.version, snap.step, snap.status, snap.next.len());
+        println!(
+            "    [{}] v{} step={} status={:?} tasks={}",
+            i,
+            snap.version,
+            snap.step,
+            snap.status,
+            snap.next.len()
+        );
     }
 
     // Fork from version 1
     if history.len() > 1 {
-        let forked = agent_runtime.fork(thread_id, 1, "forked-thread", None).await?;
+        let forked = agent_runtime
+            .fork(thread_id, 1, "forked-thread", None)
+            .await?;
         println!("  Forked thread status: {:?}", forked.status);
     }
 
     // Manual state update
-    let current = agent_runtime.get_state(thread_id).await?.ok_or("no state")?;
+    let current = agent_runtime
+        .get_state(thread_id)
+        .await?
+        .ok_or("no state")?;
     let updated = agent_runtime.update_state_as(
         thread_id, current.version, "agent",
         json!({"messages": [{"role": "assistant", "content": "Manual update!", "id": Uuid::new_v4().to_string()}]})
@@ -520,10 +600,16 @@ async fn main() -> Result<(), Box<dyn Error>> {
     // Simulate a crash by creating a fresh runtime with same checkpointer
     drop(stream);
     drop(agent_runtime);
-    let fresh_runtime = build_main_agent(checkpointer.clone(), Some(memory_store.clone())).await?;
+    let fresh_runtime = build_main_agent(checkpointer.clone()).await?;
     let recovered = fresh_runtime.recover(thread_id).await?;
     println!("  Recovered status: {:?}", recovered.status);
-    println!("  Recovered state keys: {:?}", recovered.state.as_object().map(|o| o.keys().collect::<Vec<_>>()));
+    println!(
+        "  Recovered state keys: {:?}",
+        recovered
+            .state
+            .as_object()
+            .map(|o| o.keys().collect::<Vec<_>>())
+    );
 
     println!("\n✅ All demos completed successfully!");
     Ok(())
@@ -541,6 +627,13 @@ fn print_event(event: &StreamEvent) {
     let node = event.node.as_deref().unwrap_or("-");
     let task = event.task_id.as_deref().unwrap_or("-");
     let data_preview = serde_json::to_string(&event.data).unwrap_or_default();
-    let preview = if data_preview.len() > 120 { &data_preview[..120] } else { &data_preview };
-    println!("    [{mode_str}] step={} node={} task={} data={}...", event.step, node, task, preview);
+    let preview = if data_preview.len() > 120 {
+        &data_preview[..120]
+    } else {
+        &data_preview
+    };
+    println!(
+        "    [{mode_str}] step={} node={} task={} data={}...",
+        event.step, node, task, preview
+    );
 }

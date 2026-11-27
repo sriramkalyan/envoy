@@ -70,7 +70,9 @@ fn a_waiting_edge_accumulates_across_steps_and_resets_when_it_fires() {
 
     for _ in 0..2 {
         assert_eq!(scheduled(&frame), ["delay", "left"]);
-        frame = graph.commit(&frame, &outputs([json!({}), json!({})])).unwrap();
+        frame = graph
+            .commit(&frame, &outputs([json!({}), json!({})]))
+            .unwrap();
         assert_eq!(scheduled(&frame), ["right"]);
         frame = serde_json::from_slice(&serde_json::to_vec(&frame).unwrap()).unwrap();
         graph.validate_frame(&frame).unwrap();
@@ -318,7 +320,11 @@ async fn cache_partitions_by_context_and_bounds_the_number_of_entries() {
         ..RunConfig::default()
     };
     graph
-        .run("after-clear", RunInput::Input(json!({"prompt":"a"})), config)
+        .run(
+            "after-clear",
+            RunInput::Input(json!({"prompt":"a"})),
+            config,
+        )
         .await
         .unwrap();
     assert_eq!(calls.load(Ordering::SeqCst), 5);

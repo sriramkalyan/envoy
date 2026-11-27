@@ -11,7 +11,9 @@ fn conditional_cycle_routes_on_updated_state_and_can_run_again() {
         .task(
             "increment",
             |state| async move { Ok(state + 1) },
-            Route::branch(["increment", "finish"], |state: &usize| (*state >= 3) as usize),
+            Route::branch(["increment", "finish"], |state: &usize| {
+                (*state >= 3) as usize
+            }),
         )
         .unwrap();
     builder
@@ -34,11 +36,12 @@ fn a_nested_cycle_shares_the_parent_budget_and_reports_its_path() {
         .unwrap();
     let graph = parent.build().unwrap();
     let mut events = Vec::new();
-    let failure = block_on(graph.run_monitored((), RunOptions { max_steps: 2 }, |event| {
-        events.push(event)
-    }))
-    .unwrap_err();
-    assert!(matches!(failure, RunError::StepLimit { path, limit: 2 } if path == ["worker", "again"]));
+    let failure =
+        block_on(graph.run_monitored((), RunOptions { max_steps: 2 }, |event| events.push(event)))
+            .unwrap_err();
+    assert!(
+        matches!(failure, RunError::StepLimit { path, limit: 2 } if path == ["worker", "again"])
+    );
     assert_eq!(
         events.iter().map(|event| event.kind).collect::<Vec<_>>(),
         [
@@ -89,10 +92,18 @@ fn application_failure_retains_the_original_error() {
 fn invalid_branch_selection_returns_a_contextual_error() {
     let mut builder = GraphBuilder::<()>::new("choose");
     builder
-        .task("choose", |_| async { Ok(()) }, Route::branch(["end"], |_| 1))
+        .task(
+            "choose",
+            |_| async { Ok(()) },
+            Route::branch(["end"], |_| 1),
+        )
         .unwrap();
-    builder.task("end", |_| async { Ok(()) }, Route::End).unwrap();
+    builder
+        .task("end", |_| async { Ok(()) }, Route::End)
+        .unwrap();
     let graph = builder.build().unwrap();
     let failure = block_on(graph.run(())).unwrap_err();
-    assert!(matches!(failure, RunError::InvalidBranch { path, index: 1, choices: 1 } if path == ["choose"]));
+    assert!(
+        matches!(failure, RunError::InvalidBranch { path, index: 1, choices: 1 } if path == ["choose"])
+    );
 }

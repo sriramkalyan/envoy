@@ -70,12 +70,16 @@ fn normalize_all(messages: &Value) -> Result<Vec<Value>, StateError> {
 
 fn validate_content(content: &Value) -> Result<(), StateError> {
     let blocks = content.as_array().is_some_and(|items| {
-        items.iter().all(|item| item.is_string() || item.is_object())
+        items
+            .iter()
+            .all(|item| item.is_string() || item.is_object())
     });
     if content.is_string() || blocks {
         Ok(())
     } else {
-        Err(StateError::Graph("message content must be text or content blocks".into()))
+        Err(StateError::Graph(
+            "message content must be text or content blocks".into(),
+        ))
     }
 }
 
@@ -104,7 +108,9 @@ pub fn add_messages(left: &Value, right: &Value) -> Result<Value, StateError> {
         let id = message["id"].as_str().expect("normalized ID");
         if message["role"] == "remove" {
             if !indices.contains_key(id) {
-                return Err(StateError::Graph(format!("cannot remove unknown message {id:?}")));
+                return Err(StateError::Graph(format!(
+                    "cannot remove unknown message {id:?}"
+                )));
             }
             removed.insert(id.to_owned());
         } else if let Some(index) = indices.get(id) {
@@ -146,7 +152,11 @@ pub struct ToolSpec {
 }
 
 impl ToolSpec {
-    pub fn new(name: impl Into<String>, description: impl Into<String>, input_schema: Value) -> Self {
+    pub fn new(
+        name: impl Into<String>,
+        description: impl Into<String>,
+        input_schema: Value,
+    ) -> Self {
         Self {
             name: name.into(),
             description: description.into(),
@@ -218,9 +228,8 @@ pub struct ToolContext {
 type Model = dyn Fn(ModelRequest, NodeContext) -> BoxFuture<'static, Result<AssistantReply, NodeError>>
     + Send
     + Sync;
-type Handler = dyn Fn(Value, ToolContext) -> BoxFuture<'static, Result<ToolReply, NodeError>>
-    + Send
-    + Sync;
+type Handler =
+    dyn Fn(Value, ToolContext) -> BoxFuture<'static, Result<ToolReply, NodeError>> + Send + Sync;
 
 struct Tool {
     spec: ToolSpec,
@@ -234,7 +243,10 @@ struct ToolReply {
 
 impl ToolReply {
     fn error(message: String) -> Self {
-        Self { content: Value::String(message), status: "error" }
+        Self {
+            content: Value::String(message),
+            status: "error",
+        }
     }
 
     fn success(value: Value) -> Self {
@@ -244,7 +256,10 @@ impl ToolReply {
             Value::Array(ref list) if list.iter().all(|v| v.is_string() || v.is_object()) => value,
             _ => Value::String(value.to_string()),
         };
-        Self { content, status: "success" }
+        Self {
+            content,
+            status: "success",
+        }
     }
 }
 
@@ -294,35 +309,48 @@ impl AgentBuilder {
         self
     }
 
-    pub fn add_tool<A, F, Fut>(&mut self, spec: ToolSpec, handler: F) -> Result<&mut Self, StateError>
+    pub fn add_tool<A, F, Fut>(
+        &mut self,
+        spec: ToolSpec,
+        handler: F,
+    ) -> Result<&mut Self, StateError>
     where
         A: DeserializeOwned + Send + 'static,
         F: Fn(A, ToolContext) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = Result<Value, NodeError>> + Send + 'static,
     {
         if spec.name.trim().is_empty() || !spec.input_schema.is_object() {
-            return Err(StateError::Graph("tool requires a name and JSON schema object".into()));
+            return Err(StateError::Graph(
+                "tool requires a name and JSON schema object".into(),
+            ));
         }
         if self.tools.contains_key(&spec.name) {
             return Err(StateError::Graph(format!("duplicate tool {:?}", spec.name)));
         }
         let handler = Arc::new(handler);
-        self.tools.insert(spec.name.clone(), Tool {
-            spec,
-            handler: Box::new(move |args, context| {
-                let handler = Arc::clone(&handler);
-                Box::pin(async move {
-                    if !args.is_object() {
-                        return Ok(ToolReply::error("tool arguments must be an object".into()));
-                    }
-                    let arguments = match serde_json::from_value::<A>(args) {
-                        Ok(parsed) => parsed,
-                        Err(error) => return Ok(ToolReply::error(format!("invalid tool arguments: {error}"))),
-                    };
-                    handler(arguments, context).await.map(ToolReply::success)
-                })
-            }),
-        });
+        self.tools.insert(
+            spec.name.clone(),
+            Tool {
+                spec,
+                handler: Box::new(move |args, context| {
+                    let handler = Arc::clone(&handler);
+                    Box::pin(async move {
+                        if !args.is_object() {
+                            return Ok(ToolReply::error("tool arguments must be an object".into()));
+                        }
+                        let arguments = match serde_json::from_value::<A>(args) {
+                            Ok(parsed) => parsed,
+                            Err(error) => {
+                                return Ok(ToolReply::error(format!(
+                                    "invalid tool arguments: {error}"
+                                )))
+                            }
+                        };
+                        handler(arguments, context).await.map(ToolReply::success)
+                    })
+                }),
+            },
+        );
         Ok(self)
     }
 
@@ -337,7 +365,8 @@ impl AgentBuilder {
             let model = Arc::clone(&model);
             let tools = Arc::clone(&specs);
             async move {
-                let messages = state["messages"].as_array_mut()
+                let messages = state["messages"]
+                    .as_array_mut()
                     .map(std::mem::take)
                     .ok_or_else(|| NodeError::from("messages must be an array"))?;
                 validate_transcript(&messages)?;
@@ -361,9 +390,16 @@ impl AgentBuilder {
                     .map_err(|e| NodeError::from(format!("invalid saved tool call: {e}")))?;
                 let id = ctx.task_id.clone();
                 let reply = match tools.get(&call.name) {
-                    Some(tool) => (tool.handler)(call.args, ToolContext {
-                        call_id: call.id.clone(), runtime: ctx
-                    }).await?,
+                    Some(tool) => {
+                        (tool.handler)(
+                            call.args,
+                            ToolContext {
+                                call_id: call.id.clone(),
+                                runtime: ctx,
+                            },
+                        )
+                        .await?
+                    }
                     None => ToolReply::error(format!("unknown tool {:?}", call.name)),
                 };
                 Ok(NodeOutput::update(json!({"messages":[{
@@ -380,7 +416,9 @@ impl AgentBuilder {
         graph.add_conditional_edges("agent", move |state| {
             let last = last_message(state)?;
             if last["role"] != "assistant" {
-                return Err(StateError::Graph("model reply did not end the message history".into()));
+                return Err(StateError::Graph(
+                    "model reply did not end the message history".into(),
+                ));
             }
             if tools_condition(state)? == END {
                 return Ok(Vec::new());
@@ -388,7 +426,10 @@ impl AgentBuilder {
             let calls: Vec<ToolCall> = serde_json::from_value(last["tool_calls"].clone())
                 .map_err(|e| StateError::Graph(format!("invalid model tool call: {e}")))?;
             verify_calls(&calls, call_limit).map_err(|e| StateError::Graph(e.to_string()))?;
-            Ok(calls.into_iter().map(|call| Destination::send("tools", json!(call))).collect())
+            Ok(calls
+                .into_iter()
+                .map(|call| Destination::send("tools", json!(call)))
+                .collect())
         })?;
         graph.add_edge("tools", "agent")?;
         graph.compile()
@@ -397,12 +438,16 @@ impl AgentBuilder {
 
 fn verify_calls(calls: &[ToolCall], limit: usize) -> Result<(), NodeError> {
     if calls.len() > limit {
-        return Err(NodeError::from(format!("tool call count exceeds limit {limit}")));
+        return Err(NodeError::from(format!(
+            "tool call count exceeds limit {limit}"
+        )));
     }
     let mut ids = BTreeSet::new();
     for call in calls {
         if call.id.trim().is_empty() || call.name.trim().is_empty() || !ids.insert(&call.id) {
-            return Err(NodeError::from("each tool call requires a name and distinct nonempty ID"));
+            return Err(NodeError::from(
+                "each tool call requires a name and distinct nonempty ID",
+            ));
         }
     }
     Ok(())
@@ -414,7 +459,9 @@ fn validate_transcript(messages: &[Value]) -> Result<(), NodeError> {
         if message["role"] == "tool" {
             let id = message["tool_call_id"].as_str().unwrap_or_default();
             if !pending.remove(id) {
-                return Err(NodeError::from(format!("unexpected reply to tool call {id:?}")));
+                return Err(NodeError::from(format!(
+                    "unexpected reply to tool call {id:?}"
+                )));
             }
         } else {
             if !pending.is_empty() {
@@ -422,8 +469,10 @@ fn validate_transcript(messages: &[Value]) -> Result<(), NodeError> {
             }
             if message["role"] == "assistant" {
                 if let Some(raw) = message.get("tool_calls") {
-                    let calls: Vec<ToolCall> = serde_json::from_value(raw.clone())
-                        .map_err(|e| NodeError::from(format!("invalid tool call in history: {e}")))?;
+                    let calls: Vec<ToolCall> =
+                        serde_json::from_value(raw.clone()).map_err(|e| {
+                            NodeError::from(format!("invalid tool call in history: {e}"))
+                        })?;
                     verify_calls(&calls, usize::MAX)?;
                     pending.extend(calls.into_iter().map(|call| call.id));
                 }
