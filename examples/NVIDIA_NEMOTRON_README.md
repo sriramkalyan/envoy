@@ -1,6 +1,6 @@
-# NVIDIA Nemotron 3 Ultra Client for envoy
+# NVIDIA Nemotron 3 Ultra Client for emissary
 
-This example demonstrates how to integrate the NVIDIA Nemotron 3 Ultra model (via the OpenAI-compatible API at `https://integrate.api.nvidia.com/v1`) with `envoy`'s `AgentBuilder`.
+This example demonstrates how to integrate the NVIDIA Nemotron 3 Ultra model (via the OpenAI-compatible API at `https://integrate.api.nvidia.com/v1`) with `emissary`'s `AgentBuilder`.
 
 ## Features
 
@@ -63,10 +63,10 @@ while let Some(Ok((reasoning, content))) = stream.next().await {
 
 ### `ModelRequest` / `AssistantReply` - AgentBuilder Types
 
-The client works with envoy's native types:
+The client works with emissary's native types:
 
 ```rust
-use envoy::agent::{ModelRequest, AssistantReply, ToolCall, ToolSpec};
+use emissary::agent::{ModelRequest, AssistantReply, ToolCall, ToolSpec};
 
 let request = ModelRequest {
     messages: vec![json!({"role": "user", "content": "Hello"})],

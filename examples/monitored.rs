@@ -1,6 +1,6 @@
 mod support;
 
-use envoy::{GraphBuilder, Route, RunOptions};
+use emissary::{GraphBuilder, Route, RunOptions};
 use std::error::Error;
 
 #[derive(Default)]

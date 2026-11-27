@@ -1,7 +1,7 @@
 #[path = "../examples/support/mod.rs"]
 mod support;
 
-use envoy::{EventKind, GraphBuilder, Route, RunError, RunOptions};
+use emissary::{EventKind, GraphBuilder, Route, RunError, RunOptions};
 use support::block_on;
 
 #[test]
@@ -65,7 +65,7 @@ fn bad_route_target_is_rejected_before_execution() {
         .unwrap();
     assert!(matches!(
         builder.build(),
-        Err(envoy::BuildError::MissingTarget { from, target })
+        Err(emissary::BuildError::MissingTarget { from, target })
             if from == "review" && target == "missing"
     ));
 }

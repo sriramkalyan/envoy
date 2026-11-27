@@ -1,6 +1,6 @@
 #![cfg(feature = "upstream-python")]
 
-use envoy::upstream::{pyo3, ReferenceRuntime};
+use emissary::upstream::{pyo3, ReferenceRuntime};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 

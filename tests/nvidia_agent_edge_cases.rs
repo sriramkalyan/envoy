@@ -14,10 +14,10 @@
 //! - Multi-thread isolation
 //! - Context window handling
 
-use envoy::agent::{AgentBuilder, AssistantReply, ModelRequest, ToolCall, ToolSpec};
-use envoy::checkpoint::{CheckpointStore, MemoryCheckpointer, SqliteCheckpointer};
-use envoy::memory::{InMemoryStore, MemoryQuery, MemoryStore};
-use envoy::stategraph::{
+use emissary::agent::{AgentBuilder, AssistantReply, ModelRequest, ToolCall, ToolSpec};
+use emissary::checkpoint::{CheckpointStore, MemoryCheckpointer, SqliteCheckpointer};
+use emissary::memory::{InMemoryStore, MemoryQuery, MemoryStore};
+use emissary::stategraph::{
     NodeError, NodePolicy, RunConfig, RunInput, RunStatus, StateError, StateRuntime, StreamItem,
     StreamMode,
 };

@@ -1,5 +1,5 @@
-use envoy::checkpoint::MemoryCheckpointer;
-use envoy::stategraph::{
+use emissary::checkpoint::MemoryCheckpointer;
+use emissary::stategraph::{
     Destination, Frame, NodeCachePolicy, NodeError, NodeOutput, NodePolicy, RunConfig, RunInput,
     ScheduledTask, StateError, StateGraph, StateRuntime, END, START,
 };

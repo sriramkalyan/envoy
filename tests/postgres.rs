@@ -1,6 +1,6 @@
 #![cfg(feature = "postgres")]
 
-use envoy::checkpoint::{CheckpointKey, CheckpointStore, PostgresCheckpointer, StoreError};
+use emissary::checkpoint::{CheckpointKey, CheckpointStore, PostgresCheckpointer, StoreError};
 use tokio::task::JoinHandle;
 use tokio_postgres::{Client, NoTls};
 use uuid::Uuid;
@@ -21,12 +21,12 @@ async fn select_schema(client: &Client, schema: &str) {
 }
 
 #[tokio::test]
-#[ignore = "requires ENVOY_TEST_POSTGRES pointing to a disposable PostgreSQL database"]
+#[ignore = "requires EMISSARY_TEST_POSTGRES pointing to a disposable PostgreSQL database"]
 async fn separate_clients_obey_the_log_contract_and_reopen_the_winning_revision() {
-    let url = std::env::var("ENVOY_TEST_POSTGRES").expect("test database URL");
+    let url = std::env::var("EMISSARY_TEST_POSTGRES").expect("test database URL");
     let (admin, admin_worker) = connect(&url).await;
     // Only a locally generated UUID enters these two DDL identifiers.
-    let schema = format!("envoy_test_{}", Uuid::new_v4().simple());
+    let schema = format!("emissary_test_{}", Uuid::new_v4().simple());
     admin
         .batch_execute(&format!("CREATE SCHEMA {schema}"))
         .await

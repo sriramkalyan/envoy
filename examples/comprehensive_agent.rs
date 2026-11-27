@@ -1,4 +1,4 @@
-//! Comprehensive showcase agent demonstrating all envoy features.
+//! Comprehensive showcase agent demonstrating all emissary features.
 //!
 //! Run with:
 //!   cargo run --example comprehensive_agent -- [memory|sqlite] [thread-id]
@@ -15,12 +15,12 @@
 //! - Memory store (cross-thread key/value)
 //! - Recovery, forking, update_state_as
 
-use envoy::agent::{AgentBuilder, AssistantReply, ToolCall, ToolSpec};
-use envoy::checkpoint::{CheckpointStore, MemoryCheckpointer, SqliteCheckpointer};
-use envoy::functional::{Entrypoint, Final};
-use envoy::memory::{InMemoryStore, MemoryQuery, MemoryStore};
-use envoy::pregel::{Channel, Pregel, PregelRuntime};
-use envoy::stategraph::{
+use emissary::agent::{AgentBuilder, AssistantReply, ToolCall, ToolSpec};
+use emissary::checkpoint::{CheckpointStore, MemoryCheckpointer, SqliteCheckpointer};
+use emissary::functional::{Entrypoint, Final};
+use emissary::memory::{InMemoryStore, MemoryQuery, MemoryStore};
+use emissary::pregel::{Channel, Pregel, PregelRuntime};
+use emissary::stategraph::{
     CompiledStateGraph, NodeError, NodeOutput, RunConfig, RunInput, StateGraph, StateRuntime,
     StreamEvent, StreamMode, END, START,
 };
@@ -400,7 +400,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     };
 
     println!("╔══════════════════════════════════════════════════════════════╗");
-    println!("║  envoy Comprehensive Agent Showcase                ║");
+    println!("║  emissary Comprehensive Agent Showcase                ║");
     println!("║  Storage: {:<6}  Thread: {:<25} ║", storage, thread_id);
     println!("╚══════════════════════════════════════════════════════════════╝\n");
 
@@ -410,7 +410,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let checkpointer: Arc<dyn CheckpointStore> = match mode {
         StorageMode::Memory => Arc::new(MemoryCheckpointer::default()),
         StorageMode::Sqlite => {
-            let path = format!("/tmp/envoy_{}.sqlite", thread_id);
+            let path = format!("/tmp/emissary_{}.sqlite", thread_id);
             Arc::new(SqliteCheckpointer::open(&path).await?)
         }
     };
@@ -469,8 +469,8 @@ async fn main() -> Result<(), Box<dyn Error>> {
     while let Some(item) = stream.next().await {
         event_count += 1;
         match item {
-            Ok(envoy::stategraph::StreamItem::Event(e)) => print_event(&e),
-            Ok(envoy::stategraph::StreamItem::Outcome(result)) => {
+            Ok(emissary::stategraph::StreamItem::Event(e)) => print_event(&e),
+            Ok(emissary::stategraph::StreamItem::Outcome(result)) => {
                 println!("  └─ Final outcome: {:?}", result.status);
                 break;
             }

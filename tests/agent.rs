@@ -1,8 +1,8 @@
-use envoy::agent::{
+use emissary::agent::{
     add_messages, AgentBuilder, AssistantReply, ToolCall, ToolSpec, REMOVE_ALL_MESSAGES,
 };
-use envoy::checkpoint::MemoryCheckpointer;
-use envoy::stategraph::{RunConfig, RunInput, RunStatus, StateRuntime};
+use emissary::checkpoint::MemoryCheckpointer;
+use emissary::stategraph::{RunConfig, RunInput, RunStatus, StateRuntime};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::num::NonZeroUsize;

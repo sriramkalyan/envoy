@@ -1,5 +1,5 @@
 [package]
-name = "envoy"
+name = "emissary-workflow"
 version = "0.2.0"
 edition = "2021"
 rust-version = "1.85"
@@ -9,6 +9,9 @@ readme = "README.md"
 repository = "https://github.com/sriramkalyan/envoy"
 license = "MIT OR Apache-2.0"
 exclude = ["/docs/enhancement-plan.md"]
+
+[lib]
+name = "emissary"
 
 [dependencies]
 async-stream = "0.3"

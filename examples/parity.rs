@@ -1,8 +1,8 @@
 //! Differential test driver. Feed it the JSON scenarios from tests/parity/compare.py.
 
-use envoy::checkpoint::MemoryCheckpointer;
-use envoy::pregel::{Channel, Pregel};
-use envoy::stategraph::{
+use emissary::checkpoint::MemoryCheckpointer;
+use emissary::pregel::{Channel, Pregel};
+use emissary::stategraph::{
     Destination, NodeOutput, RunConfig, RunInput, StateError, StateGraph, StateRuntime, StreamItem,
     StreamMode, END, START,
 };

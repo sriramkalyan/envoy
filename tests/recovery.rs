@@ -1,5 +1,5 @@
-use envoy::checkpoint::{CheckpointStore, MemoryCheckpointer, SqliteCheckpointer};
-use envoy::stategraph::{
+use emissary::checkpoint::{CheckpointStore, MemoryCheckpointer, SqliteCheckpointer};
+use emissary::stategraph::{
     NodeOutput, RunConfig, RunInput, RunStatus, StateError, StateGraph, StateRuntime, StreamItem,
     StreamMode, END, START,
 };

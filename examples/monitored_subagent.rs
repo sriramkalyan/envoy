@@ -1,7 +1,7 @@
 //! Run with `cargo run --example monitored_subagent`.
 
-use envoy::checkpoint::MemoryCheckpointer;
-use envoy::stategraph::{
+use emissary::checkpoint::MemoryCheckpointer;
+use emissary::stategraph::{
     NodeOutput, RunConfig, RunInput, RunStatus, StateGraph, StateRuntime, StreamItem, StreamMode,
     END, START,
 };

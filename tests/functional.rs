@@ -1,6 +1,6 @@
-use envoy::checkpoint::MemoryCheckpointer;
-use envoy::functional::{Entrypoint, Final};
-use envoy::stategraph::{NodeError, RunStatus};
+use emissary::checkpoint::MemoryCheckpointer;
+use emissary::functional::{Entrypoint, Final};
+use emissary::stategraph::{NodeError, RunStatus};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicUsize, Ordering};

@@ -1,8 +1,8 @@
 #[path = "support/storage_file.rs"]
 mod storage_file;
 
-use envoy::checkpoint::{CheckpointKey, CheckpointStore, SqliteCheckpointer};
-use envoy::memory::{InMemoryStore, MemoryQuery, MemoryStore, SqliteMemoryStore};
+use emissary::checkpoint::{CheckpointKey, CheckpointStore, SqliteCheckpointer};
+use emissary::memory::{InMemoryStore, MemoryQuery, MemoryStore, SqliteMemoryStore};
 use serde_json::json;
 use storage_file::TempDb;
 

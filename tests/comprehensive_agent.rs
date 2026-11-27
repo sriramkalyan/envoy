@@ -2,12 +2,12 @@
 //!
 //! Run with: cargo test --test comprehensive_agent
 
-use envoy::agent::{AgentBuilder, AssistantReply, ToolCall, ToolSpec};
-use envoy::checkpoint::{CheckpointStore, MemoryCheckpointer, SqliteCheckpointer};
-use envoy::functional::{Entrypoint, Final};
-use envoy::memory::{InMemoryStore, MemoryQuery, MemoryStore};
-use envoy::pregel::{Channel, Pregel};
-use envoy::stategraph::{
+use emissary::agent::{AgentBuilder, AssistantReply, ToolCall, ToolSpec};
+use emissary::checkpoint::{CheckpointStore, MemoryCheckpointer, SqliteCheckpointer};
+use emissary::functional::{Entrypoint, Final};
+use emissary::memory::{InMemoryStore, MemoryQuery, MemoryStore};
+use emissary::pregel::{Channel, Pregel};
+use emissary::stategraph::{
     Breakpoint, NodeError, NodeOutput, NodePolicy, RunConfig, RunInput, RunStatus, StateGraph,
     StateRuntime, StreamMode, END, START,
 };
@@ -238,7 +238,7 @@ async fn test_agent_streaming() {
     while let Some(item) = stream.next().await {
         event_count += 1;
         assert!(item.is_ok());
-        if let Ok(envoy::stategraph::StreamItem::Outcome(_)) = item {
+        if let Ok(emissary::stategraph::StreamItem::Outcome(_)) = item {
             break;
         }
     }

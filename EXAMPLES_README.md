@@ -1,6 +1,6 @@
 ew w# Comprehensive Agent Example & Tests
 
-This folder contains a full-featured showcase of `envoy` capabilities.
+This folder contains a full-featured showcase of `emissary` capabilities.
 
 ## Files
 
@@ -40,7 +40,7 @@ cargo run --example comprehensive_agent sqlite my-thread-123
 
 ```
 ╔══════════════════════════════════════════════════════════════╗
-║  envoy Comprehensive Agent Showcase                ║
+║  emissary Comprehensive Agent Showcase                ║
 ║  Storage: memory  Thread: demo-thread-001                   ║
 ╚══════════════════════════════════════════════════════════════╝
 

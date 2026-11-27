@@ -1,4 +1,4 @@
-# envoy
+# emissary
 
 Build a checkpointed agent workflow in Rust. Parallel nodes read a common snapshot. Their partial updates merge at the next superstep. A failed branch can be retried while completed siblings retain their saved outputs. The native SDK runs on Tokio and uses Serde at the state and tool boundaries.
 
@@ -6,20 +6,24 @@ The reference release is [Python LangGraph 1.2.24](https://github.com/langchain-
 
 ## Use the native SDK
 
-This checkout targets Rust 1.85 or newer. The default build compiles bundled SQLite and needs a C toolchain. On Windows with the MSVC Rust target, install the MSVC C++ build tools and Windows SDK. Create a binary with `cargo new review_demo` next to the SDK checkout and add these dependencies to its `Cargo.toml`. Set the `path` to the directory containing Envoy's `Cargo.toml`.
+This checkout targets Rust 1.85 or newer. The default build compiles bundled SQLite and needs a C toolchain. On Windows with the MSVC Rust target, install the MSVC C++ build tools and Windows SDK.
+
+The crates.io package is named `emissary-workflow` and the Rust import is `emissary`. To use a published version, add these dependencies to a binary project.
 
 ```toml
 [dependencies]
-envoy = { path = "../envoy" }
+emissary = { package = "emissary-workflow", version = "0.2" }
 serde_json = "1"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 ```
 
-Use this code in `src/main.rs` and run `cargo run` from `review_demo`. It pauses a review, resumes the original node, and prints the approved state.
+To use a local checkout, replace the `emissary` line with `emissary = { package = "emissary-workflow", path = "../emissary" }` and set the path to the directory containing the SDK's `Cargo.toml`.
+
+Use this code in `src/main.rs` and run `cargo run` from your binary project. It pauses a review, resumes the original node, and prints the approved state.
 
 ```rust
-use envoy::checkpoint::MemoryCheckpointer;
-use envoy::stategraph::{NodeOutput, RunStatus, StateGraph, StateRuntime, END, START};
+use emissary::checkpoint::MemoryCheckpointer;
+use emissary::stategraph::{NodeOutput, RunStatus, StateGraph, StateRuntime, END, START};
 use serde_json::{json, Value};
 use std::{collections::BTreeMap, error::Error, sync::Arc};
 
@@ -76,7 +80,7 @@ cargo run --example approval -- review.sqlite thread-42 answer INTERRUPT_ID yes
 
 Choose a `CheckpointStore` when constructing a `StateRuntime`. `MemoryCheckpointer` is process-local. `SqliteCheckpointer::open(path).await` uses a durable database. The `postgres` Cargo feature adds `PostgresCheckpointer::new(client).await`. The application owns its PostgreSQL connection driver, TLS, and credentials. A versioned workflow name, thread ID, and subgraph namespace identify each checkpoint history.
 
-Envoy retains the original versioned table names so existing SQLite and PostgreSQL data stays readable after the crate rename.
+Emissary retains the original versioned table names so existing SQLite and PostgreSQL data stays readable after the crate rename.
 
 - Call `get_state` to inspect the last committed state, pending nodes, interrupts and errors. Call `recover` after cancellation, a node error, or a static breakpoint. Supply dynamic interrupt answers with `resume`. Unknown or stale IDs reject the whole command.
 - Use `history` and `get_state_at` for inspection. Use `fork` to replay a historical superstep in a new thread. `update_state_as` applies an edit as a named node and schedules its successors, conditioned on the revision the caller read.
@@ -106,4 +110,4 @@ The CI matrix includes stable Linux and Windows, the minimum supported compiler,
 
 ## License
 
-Envoy is available under either the [MIT License](LICENSE-MIT) or the [Apache License, Version 2.0](LICENSE-APACHE), at your option.
+Emissary is available under either the [MIT License](LICENSE-MIT) or the [Apache License, Version 2.0](LICENSE-APACHE), at your option.

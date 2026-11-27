@@ -1,4 +1,6 @@
-use envoy::checkpoint::{CheckpointKey, CheckpointStore, Snapshot, StoreError, MAX_HISTORY_PAGE};
+use emissary::checkpoint::{
+    CheckpointKey, CheckpointStore, Snapshot, StoreError, MAX_HISTORY_PAGE,
+};
 
 pub async fn check_contract(store: &dyn CheckpointStore) {
     let key = CheckpointKey::new("document workflow", "user's 漢字 thread", "");

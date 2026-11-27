@@ -12,7 +12,7 @@ impl TempDb {
             .unwrap()
             .as_nanos();
         let pid = std::process::id();
-        let path = std::env::temp_dir().join(format!("envoy-{pid}-{nonce}.sqlite"));
+        let path = std::env::temp_dir().join(format!("emissary-{pid}-{nonce}.sqlite"));
         OpenOptions::new()
             .write(true)
             .create_new(true)

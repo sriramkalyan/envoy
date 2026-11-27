@@ -1,4 +1,4 @@
-# Envoy SDK enhancement plan
+# Emissary SDK enhancement plan
 
 Hand one numbered task at a time to the implementation model. Use the manager handoff to choose the next eligible task. The first milestone is a Rust application that can import the SDK, run a parent and child agent, observe both, and recover their work after restart. A second milestone tracks native behavior against the repository's pinned Python LangGraph 1.2.24 reference.
 
@@ -15,7 +15,7 @@ Hand one numbered task at a time to the implementation model. Use the manager ha
 | 09 | Passed | Removed the repeated validation in `CompiledStateGraph::commit`. All eight superstep tests passed, including the corruption checks. |
 | 10–11 | Passed | `cargo test --offline --test recovery --test subgraph_binding` passed all three recovery tests and both subgraph tests, including partial resume, dropped-stream recovery and changed child replay binding. |
 | 12 | Passed | Both checkpoint tests passed, including the memory and SQLite contract and independent SQLite writers. |
-| 13 | Blocked | `cargo check --offline --features postgres` passed. This shell has no configured `ENVOY_TEST_POSTGRES` URL or local PostgreSQL client. The ignored contract needs a disposable PostgreSQL instance. |
+| 13 | Blocked | `cargo check --offline --features postgres` passed. This shell has no configured `EMISSARY_TEST_POSTGRES` URL or local PostgreSQL client. The ignored contract needs a disposable PostgreSQL instance. |
 | 14 | Passed | Both memory tests passed, covering the in-memory and SQLite implementations. |
 | 15 | Passed | The agent, Pregel and functional suites passed with 4, 4 and 1 tests respectively. |
 | 16–17 | Passed | `cargo run --offline --example monitored_subagent` printed start and finish events for `supervisor-v1` and `worker-v1` on the same thread, with distinct task IDs and a nonempty child namespace. The final output was `answer=42`. |
@@ -115,7 +115,7 @@ Run `cargo test --test recovery dropping_stream_releases_run_and_recovers_only_t
 Read `tests/support/checkpoint_contract.rs` and run `cargo test --test checkpoint`. **Pass** when memory and SQLite satisfy the shared log contract and an independent SQLite connection can reopen the winning revision after a stale write. This test establishes which checkpoint persists. External operations performed by nodes need their own idempotency keys.
 
 **13 · Run the PostgreSQL contract against a real database**  
-Use the `postgres` job in `.github/workflows/ci.yml`. It provisions PostgreSQL 16 and supplies `ENVOY_TEST_POSTGRES`. Run its command, `cargo test --features postgres --test postgres -- --ignored`. **Pass** when the named test uses two database clients, observes a conflict and reopens the winning revision. Record the job link or the redacted local result. A default test run skips this case.
+Use the `postgres` job in `.github/workflows/ci.yml`. It provisions PostgreSQL 16 and supplies `EMISSARY_TEST_POSTGRES`. Run its command, `cargo test --features postgres --test postgres -- --ignored`. **Pass** when the named test uses two database clients, observes a conflict and reopens the winning revision. Record the job link or the redacted local result. A default test run skips this case.
 
 **14 · Verify memory pagination and isolation**  
 Run `cargo test --test memory`. Inspect `sparse_pages` and the shared contract in `tests/memory.rs`. **Pass** when both the memory and SQLite stores return the expected filtered results across cursor boundaries, enforce the namespace bounds covered there, and coexist with checkpoint tables. If only one backend fails, keep the shared assertions and fix that backend first.
@@ -138,7 +138,7 @@ After 17, add one case to `tests/subgraph_binding.rs` using a capacity of one. C
 Reuse the test database helper used by `tests/recovery.rs`. In a new test named `sqlite_resumes_child_interrupt`, let the child call `ctx.interrupt` with a review prompt. Capture the interrupt ID from the parent, drop both runtimes, reopen the same file, rebuild the same workflow names, and resume the parent with that ID. **Pass** when `cargo test --test recovery sqlite_resumes_child_interrupt -- --exact` produces the approved value in parent state with no outstanding prompts. The fresh runtime is essential to this assertion.
 
 **20 · Prove installation from a clean application**  
-After 16, create a temporary Cargo binary outside the SDK tree. Use the checkout's absolute path in a `envoy` path dependency and declare `serde_json = "1"` and `tokio = { version = "1", features = ["macros", "rt-multi-thread"] }` in that consumer. Use `README.md`'s public approval example and call `review().await` from an async main. Assert the returned `approved` field is true. **Pass** when `cargo run --manifest-path <consumer>/Cargo.toml` succeeds without workspace-only imports. Use an actual path in the command.
+After 16, create a temporary Cargo binary outside the SDK tree. Use the checkout's absolute path in a `emissary` path dependency and declare `serde_json = "1"` and `tokio = { version = "1", features = ["macros", "rt-multi-thread"] }` in that consumer. Use `README.md`'s public approval example and call `review().await` from an async main. Assert the returned `approved` field is true. **Pass** when `cargo run --manifest-path <consumer>/Cargo.toml` succeeds without workspace-only imports. Use an actual path in the command.
 
 **21 · Make the README quickstart runnable as printed**  
 After 17 and 20, update only the dependency block, entry point and example links in `README.md`. Give a complete minimal `Cargo.toml` dependency block and `main.rs`. Include the monitored subagent command. **Pass** when copying the printed blocks into a second empty consumer reproduces 20, and the example command from the SDK checkout reproduces 17. For a separate process-level smoke check, run the three existing `approval` example commands in the README using a fresh temporary database. Record that the middle process observes the pending prompt and the last process resumes the ID printed by the first.

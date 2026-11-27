@@ -1,8 +1,8 @@
 //! Run with `cargo run --example tool_agent`. The local model callback requests
 //! a typed tool on the first turn and reads its correlated reply on the second.
-use envoy::agent::{AgentBuilder, AssistantReply, ToolCall, ToolSpec};
-use envoy::checkpoint::MemoryCheckpointer;
-use envoy::stategraph::{NodeError, StateRuntime};
+use emissary::agent::{AgentBuilder, AssistantReply, ToolCall, ToolSpec};
+use emissary::checkpoint::MemoryCheckpointer;
+use emissary::stategraph::{NodeError, StateRuntime};
 use serde::Deserialize;
 use serde_json::json;
 use std::error::Error;

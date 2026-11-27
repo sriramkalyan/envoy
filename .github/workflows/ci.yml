@@ -67,4 +67,4 @@ jobs:
       - uses: actions/checkout@v4
       - run: cargo +stable test --features postgres --test postgres -- --ignored
         env:
-          ENVOY_TEST_POSTGRES: postgresql://test:local-test@localhost:5432/parity
+          EMISSARY_TEST_POSTGRES: postgresql://test:local-test@localhost:5432/parity

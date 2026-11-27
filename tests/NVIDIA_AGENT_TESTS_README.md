@@ -1,6 +1,6 @@
 # NVIDIA Agent Edge Case Tests
 
-Comprehensive test suite for the NVIDIA Nemotron agent integration with `envoy`.
+Comprehensive test suite for the NVIDIA Nemotron agent integration with `emissary`.
 
 ## Test Coverage
 

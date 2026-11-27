@@ -1,4 +1,4 @@
-//! NVIDIA Nemotron 3 Ultra client for envoy
+//! NVIDIA Nemotron 3 Ultra client for emissary
 //!
 //! Uses the OpenAI-compatible API at https://integrate.api.nvidia.com/v1
 //! Supports streaming with reasoning_content (thinking) tokens.
@@ -7,9 +7,9 @@
 //!   export NVIDIA_API_KEY="your-key"
 //!   cargo run --example nvidia_nemotron_client
 
-use envoy::agent::{AgentBuilder, AssistantReply, ModelRequest, ToolCall, ToolSpec};
-use envoy::checkpoint::MemoryCheckpointer;
-use envoy::stategraph::{NodeError, RunConfig, RunInput, StateRuntime, StreamMode};
+use emissary::agent::{AgentBuilder, AssistantReply, ModelRequest, ToolCall, ToolSpec};
+use emissary::checkpoint::MemoryCheckpointer;
+use emissary::stategraph::{NodeError, RunConfig, RunInput, StateRuntime, StreamMode};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -479,7 +479,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     println!("\n└────────────────────────────────────────────────────────────┘\n");
 
     // ─────────────────────────────────────────────
-    // Demo 3: Integration with envoy AgentBuilder
+    // Demo 3: Integration with emissary AgentBuilder
     // ─────────────────────────────────────────────
     println!("▶ Demo 3: AgentBuilder integration with tools\n");
 
@@ -551,7 +551,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     println!("┌─ Agent streaming events ──────────────────────────────────┐");
     while let Some(item) = stream.next().await {
         match item {
-            Ok(envoy::stategraph::StreamItem::Event(e)) => match e.mode {
+            Ok(emissary::stategraph::StreamItem::Event(e)) => match e.mode {
                 StreamMode::Messages => {
                     if let Some(arr) = e.data.as_array() {
                         if let Some(content) = arr[0].as_str() {
@@ -568,7 +568,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
                 }
                 _ => {}
             },
-            Ok(envoy::stategraph::StreamItem::Outcome(result)) => {
+            Ok(emissary::stategraph::StreamItem::Outcome(result)) => {
                 println!("\n└─ Final status: {:?}", result.status);
             }
             Err(e) => println!("\nError: {}", e),

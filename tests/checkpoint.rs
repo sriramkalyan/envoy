@@ -1,4 +1,4 @@
-use envoy::checkpoint::{
+use emissary::checkpoint::{
     CheckpointKey, CheckpointStore, MemoryCheckpointer, Snapshot, SqliteCheckpointer, StoreError,
 };
 use std::sync::Arc;

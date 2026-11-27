@@ -1,6 +1,6 @@
-use envoy::checkpoint::MemoryCheckpointer;
-use envoy::pregel::{Channel, Pregel};
-use envoy::stategraph::{NodeError, StateError};
+use emissary::checkpoint::MemoryCheckpointer;
+use emissary::pregel::{Channel, Pregel};
+use emissary::stategraph::{NodeError, StateError};
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;

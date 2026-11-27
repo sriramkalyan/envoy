@@ -1,5 +1,5 @@
-use envoy::checkpoint::SqliteCheckpointer;
-use envoy::stategraph::{NodeOutput, StateGraph, StateRuntime, END, START};
+use emissary::checkpoint::SqliteCheckpointer;
+use emissary::stategraph::{NodeOutput, StateGraph, StateRuntime, END, START};
 use serde_json::json;
 use std::collections::BTreeMap;
 use std::error::Error;
